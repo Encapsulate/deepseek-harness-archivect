@@ -1,0 +1,22 @@
+.archiveMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  color: var(--dsw-alias-brand-primary);
+  font-family: var(--ds-font-family-code);
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--dsw-alias-brand-primary) 65%, transparent);
+}
+
+.archiveName {
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-code);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 24px;
+  white-space: nowrap;
+}

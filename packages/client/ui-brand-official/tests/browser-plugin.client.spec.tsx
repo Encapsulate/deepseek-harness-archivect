@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { apply, inject } from '../src/client/index.ts'
-import { OfficialBrandMark, OfficialBrandName } from '../src/client/Brand.tsx'
+import { ArchiveBrandMark, ArchiveBrandName, OfficialBrandMark, OfficialBrandName } from '../src/client/Brand.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
 afterEach(() => {
@@ -40,11 +40,12 @@ describe('official browser-brand plugin', () => {
     expect(inject).toEqual(['slots'])
   })
 
-  it('leaves every slot empty outside the official build profile', async () => {
+  it('fills every sidebar brand slot with the owner-local brand outside the official build profile', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'local')
     const subject = await bench()
     await subject.ctx.plugin({ inject: [...inject], apply }).await()
-    for (const hole of HOLES) expect(subject.slots.entries(hole)).toHaveLength(0)
+    expect(subject.slots.entries(HOLES[0])[0]?.component).toBe(ArchiveBrandMark)
+    expect(subject.slots.entries(HOLES[1])[0]?.component).toBe(ArchiveBrandName)
   })
 
   it('fills declarations before or after apply and removes every occupant on teardown', async () => {
@@ -87,5 +88,16 @@ describe('official browser-brand plugin', () => {
     expect(mark.container.querySelector('svg')?.getAttribute('width')).toBe('34')
     mark.rerender(<OfficialBrandMark size={24} />)
     expect(mark.container.querySelector('svg')?.getAttribute('width')).toBe('24')
+  })
+
+  it('renders the owner-local name and scales its rune to the requested mark size', () => {
+    const name = render(<ArchiveBrandName />)
+    expect(name.getByText('ARCHIVE // NODE')).toBeTruthy()
+    name.unmount()
+
+    const mark = render(<ArchiveBrandMark size={24} />)
+    expect(mark.getByText('ᛉ').style.fontSize).toBe('24px')
+    mark.rerender(<ArchiveBrandMark size={34} />)
+    expect(mark.getByText('ᛉ').style.fontSize).toBe('34px')
   })
 })

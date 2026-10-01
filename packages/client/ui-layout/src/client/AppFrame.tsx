@@ -19,6 +19,7 @@ import type { ReactNode } from 'react'
 import type {
   PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconCloseOutlineRegular, IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
@@ -159,6 +160,13 @@ export function AppFrame({
 
   const narrow = viewport < SIDEBAR_AUTO_COLLAPSE
   const sidebarCollapsed = narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0
+  // The compact rail is useful on tablets, but expensive on phone-width
+  // screens. Keep it by default and provide a persistent, touch-sized way to
+  // tuck it away without changing the durable sidebar preference.
+  const [mobileSidebarHidden, setMobileSidebarHidden] = useState(false)
+  useEffect(() => {
+    if (!narrow) setMobileSidebarHidden(false)
+  }, [narrow])
   const sidebarPreference = sidebarCollapsed
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
@@ -172,6 +180,7 @@ export function AppFrame({
   // include that space before the occupant's first shown report arrives.
   const normal = computeColumns(viewport, !layoutInfo.rightbarShown && narrow ? 0 : sidebarPreference, rightbarPreference, collapsedWidth)
   const cols = computeColumns(viewport, sidebarPreference, layoutInfo.rightbarTrack ? rightbarPreference : 0, collapsedWidth)
+  const renderedSidebar = mobileSidebarHidden ? 0 : cols.sidebar
   const colsRef = useRef(cols)
   colsRef.current = cols
   const rightbarWidth = useRef(normal.rightbar)
@@ -230,7 +239,7 @@ export function AppFrame({
   const onRightbarDrag = useCallback((dx: number) => {
     actions.setRightbar(rightbarBase.current - dx)
   }, [actions])
-  const productTitle = process.env.DSH_CLIENT_TITLE ?? t('brand.localBuild')
+  const productTitle = process.env.DSH_CLIENT_TITLE ?? 'THE SEALED ARCHIVE'
   // The rendered template lets the grid solve the squeeze natively: the centre
   // declares its protected minimum and the right column bids up to the clamped
   // preference, so a window resize lands in the same layout pass as the frame
@@ -259,13 +268,15 @@ export function AppFrame({
     <div
       ref={frameRef}
       className={css.frame}
+      data-app-frame
       style={{
         ...(document.documentElement.hasAttribute('data-windows-titlebar')
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
         gridTemplateColumns:
-          `${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
+          `${renderedSidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
       }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
+      data-mobile-sidebar-hidden={mobileSidebarHidden || undefined}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
@@ -277,7 +288,7 @@ export function AppFrame({
         useSessions={useSessions}
         usePanelInfo={usePanelInfo}
       />
-      <div className={css.sidebarCol}>
+      <div className={css.sidebarCol} data-sidebar-column>
         {sidebar}
       </div>
       <>
@@ -293,6 +304,21 @@ export function AppFrame({
         <div className={css.leadingSeat} data-shell-leading>
           {leading}
         </div>
+      )}
+      {narrow && sidebarCollapsed && (
+        <button
+          type="button"
+          className={css.mobileSidebarToggle}
+          data-hidden={mobileSidebarHidden || undefined}
+          aria-label={mobileSidebarHidden ? t('expand') : t('collapse')}
+          aria-pressed={mobileSidebarHidden}
+          title={mobileSidebarHidden ? t('expand') : t('collapse')}
+          onClick={() => { setMobileSidebarHidden(hidden => !hidden) }}
+        >
+          {mobileSidebarHidden
+            ? <IconPanelLeftOutlineRegular size={18} />
+            : <IconCloseOutlineRegular size={18} />}
+        </button>
       )}
       {/* The collapsed rail is fixed-width: no resize handle while closed. */}
       {!sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}

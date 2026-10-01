@@ -284,3 +284,33 @@
 .overlayLayer > * {
   pointer-events: auto;
 }
+
+/* A phone starts with the compact rail visible. This control can reclaim that
+   width while staying in the same reachable corner to restore the rail. */
+.mobileSidebarToggle {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: 64px;
+  z-index: 21;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+.mobileSidebarToggle[data-hidden] {
+  left: max(8px, env(safe-area-inset-left));
+}
+
+.mobileSidebarToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}

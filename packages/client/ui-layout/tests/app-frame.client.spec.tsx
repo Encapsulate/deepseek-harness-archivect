@@ -3,7 +3,7 @@
 import type { GlobalStandardProps, RenderOpts } from '@deepseek-ai/dsh-client-ui-slots'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { AppFrame } from '../src/client/AppFrame.tsx'
 import type { AppFrameProps } from '../src/client/AppFrame.tsx'
 import type { MainPanelId, RightbarOwnerProps, SidebarOwnerProps } from '../src/client/index.ts'
@@ -185,7 +185,7 @@ afterEach(() => {
 describe('AppFrame', () => {
   it('localizes the product title without a configured build title', () => {
     mountFrame()
-    expect(document.title).toBe('DSH Local Build')
+    expect(document.title).toBe('THE SEALED ARCHIVE')
   })
 
   it('follows the selected durable Session title', () => {
@@ -253,6 +253,21 @@ describe('AppFrame', () => {
     expect(frame.querySelector('[data-shell-leading-band]')).toBeNull()
   })
 
+  it('lets a phone hide and restore the compact sidebar rail', () => {
+    frameWidth = 600
+    const { frame, getByRole } = mountFrame(600)
+    expect(tracks(frame)[0]).toBe(56)
+    const hide = getByRole('button', { name: 'collapse' })
+    fireEvent.click(hide)
+    expect(tracks(frame)[0]).toBe(0)
+    expect(frame.dataset.mobileSidebarHidden).toBe('true')
+    const restore = getByRole('button', { name: 'expand' })
+    expect(restore.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(restore)
+    expect(tracks(frame)[0]).toBe(56)
+    expect(frame.dataset.mobileSidebarHidden).toBeUndefined()
+  })
+
   it('mounts the shell.leading seat only while the darwin collapse hides the column', () => {
     document.documentElement.dataset.platform = 'darwin'
     const { frame, instance, sidebarOwner, queryByTestId } = mountFrame()
@@ -283,7 +298,7 @@ describe('AppFrame', () => {
       expect(instance.getSnapshot().layoutInfo).toBe(layoutInfo)
       expect(tracks(frame)).toEqual([280, 0])
       expect(selectedSession).toBe(sessionId)
-      expect(document.title).toBe(panelId === null ? 'Session title — DSH Local Build' : 'DSH Local Build')
+      expect(document.title).toBe(panelId === null ? 'Session title — THE SEALED ARCHIVE' : 'THE SEALED ARCHIVE')
     }
   })
 })
