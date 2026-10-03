@@ -68,6 +68,22 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  auto: true
+                  thresholdRatio: 0.8
+                  retainRatio: 0.16
+                  headroomTokens: 1024
+                  maxTokens: 2048
+                  modelPolicies:
+                    - provider: ollama-local
+                      model: cyber-tiel-coder-35b-a3b-hermes:latest
+                      maxTokens: 4096
+                    - provider: ollama-local
+                      model: swift-1.5-iq3_xxs
+                      maxTokens: 8192
+                    - provider: qwen-vision-local
+                      model: swift-qwen3.8-27b-q3-k-s-vision-256k
+                      maxTokens: 8192
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
               - id: tool-result-pruner
