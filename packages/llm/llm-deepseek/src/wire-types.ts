@@ -30,6 +30,8 @@ export type WireRequest = {
   thinking: { type: 'enabled' | 'disabled' }
   output_config?: { effort: 'low' | 'high' | 'max' }
   temperature?: number
+  /** Nucleus sampling carried through from {@link GenerateOptions.samplingParams.top_p}. */
+  top_p?: number
   stop_sequences?: string[]
   tools?: {
     name: string

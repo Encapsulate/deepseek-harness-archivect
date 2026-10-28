@@ -25,6 +25,12 @@ export interface LlmCallConfig {
   model: string
   reasoningEffort?: ReasoningEffortId
   temperature?: number
+  /**
+   * Provider-body sampling scalars carried to adapters that accept them
+   * (`top_p`, `min_p`, `repetition_penalty`, …). Compared as JSON so a
+   * restated proposal does not log a header change.
+   */
+  samplingParams?: Record<string, unknown>
   maxTokens?: number
   stop?: string[]
 }
@@ -53,6 +59,7 @@ export function callConfigEquals(a: LlmCallConfig, b: LlmCallConfig): boolean {
     || a.reasoningEffort !== b.reasoningEffort
     || a.temperature !== b.temperature
     || a.maxTokens !== b.maxTokens
+    || JSON.stringify(a.samplingParams) !== JSON.stringify(b.samplingParams)
   ) return false
   if (a.stop === undefined || b.stop === undefined) return a.stop === b.stop
   return a.stop.length === b.stop.length && a.stop.every((s, i) => s === b.stop?.[i])

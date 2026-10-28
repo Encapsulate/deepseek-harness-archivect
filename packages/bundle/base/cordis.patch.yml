@@ -506,6 +506,20 @@
       config:
         personaPrefix: ''
 
+    # One global uncensor layer: a distinctly named prompt preamble (so a scoped
+    # agent preset cannot shadow it), conservative sampling defaults proposed at
+    # `agent/request`, and a leading-refusal opener strip on `llm/stream`. This
+    # single row is the revert point: `disabled: true` (or removing it) turns the
+    # whole layer off, and the additive plumbing stays inert.
+    - id: uncensor-layer
+      name: '@deepseek-ai/dsh-uncensor-layer'
+      config:
+        temperature: 0.85
+        topP: 0.95
+        minP: 0.02
+        repetitionPenalty: 1.05
+        filterOpeners: true
+
     # Agents created at startup. The base stays empty; raw overlays may create
     # agents, while Web creates sessions on client request.
     - id: agent-loop

@@ -531,6 +531,12 @@ export interface GenerateOptions {
   /** Session-folded tool history used for route projection; omission sends complete declarations without tool updates. */
   toolHistory?: ToolHistory
   temperature?: number
+  /**
+   * Arbitrary sampling parameters merged into the provider request body after
+   * the named fields (OpenAI-compatible adapters), e.g. `top_p`, `min_p`,
+   * `repetition_penalty`. Absent on adapters whose wire protocol ignores them.
+   */
+  samplingParams?: Record<string, unknown>
   maxTokens?: number
   /**
    * Stop sequences: generation halts as soon as the model produces any one of
