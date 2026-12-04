@@ -510,6 +510,30 @@ function identityMap(provider: string, models: readonly ModelCatalogModel[]): Ma
   }))
 }
 
+/** Trailing deployment context in a label: `(32K)`, `· 64K context`, `(Ollama · 8K)`. */
+const LABEL_CONTEXT = /\s*[\u00b7(]\s*\d+\s*k\b[^)]*\)?\s*$/i
+
+/**
+ * Fold rows that read as the same model once the deployment context is taken
+ * off the label. The catalog lists one row per context window and per
+ * deployment, and two rows can even carry the same name; the picker shows one
+ * row per model and offers the windows as the context slider.
+ * @param models - rows of one provider, in catalog order.
+ * @param labelOf - rendered label of a row.
+ * @returns the first row of each label.
+ */
+function dedupeByLabel<T extends { id: string }>(models: readonly T[], labelOf: (model: T) => string): T[] {
+  const seen = new Set<string>()
+  const kept: T[] = []
+  for (const model of models) {
+    const key = labelOf(model).replace(LABEL_CONTEXT, '').replace(/\s+/g, ' ').trim().toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    kept.push(model)
+  }
+  return kept
+}
+
 function displayModelName(provider: string, model: ModelCatalogModel): string {
   return describeModel(provider, model.id, runtimeProfile(provider, model).displayName, model.name)
 }
@@ -638,7 +662,10 @@ export function ModelSelect(
     ...group,
     // A declared family is the stronger identity: some families bake their
     // context into the name (`-128k`), so parsing alone would split them.
-    models: collapse(group.models, model => identities.get(model.id) ?? model.id),
+    models: dedupeByLabel(
+      collapse(group.models, model => identities.get(model.id) ?? model.id),
+      model => displayModelName(group.id, model),
+    ),
   })), [catalogGroups])
   const choices = useMemo(() => groups.flatMap(group =>
     group.models.map(model => ({
@@ -714,7 +741,8 @@ export function ModelSelect(
     const exact = catalogChoices.findIndex(choice =>
       choice.selection.provider === provider && choice.selection.model === state.current?.model)
     if (exact >= 0) return exact
-    const identity = identities.get(state.current!.model) ?? state.current!.model
+    const selected = state.current?.model ?? ''
+    const identity = identities.get(selected) ?? selected
     return catalogChoices.findIndex(choice => choice.selection.provider === provider
       && (identities.get(choice.selection.model) ?? choice.selection.model) === identity)
   })()
@@ -789,7 +817,7 @@ export function ModelSelect(
   }, [runtimeProfiles])
   const hasCompactionControl = compactionSteps.length > 1
   const compactionPercent = parseVariant(state.current?.model ?? '')?.percent
-    ?? compactionSteps[Math.floor(compactionSteps.length / 2)]!
+    ?? compactionSteps[Math.floor(compactionSteps.length / 2)] ?? 50
   const maxOutput = state.current?.maxTokens ?? currentChoice?.model.maxTokens
   const maxOutputChoices = outputTokenChoices(currentChoice?.model.maxTokens)
   const settingsSummary = currentRuntime === undefined
@@ -1224,7 +1252,7 @@ export function ModelSelect(
 
   const chooseKvCache = (kvCache: KvCache): void => {
     if (currentRuntime === undefined) return
-    const matching = runtimeProfiles.find(model => {
+    const matching = runtimeProfiles.find((model) => {
       const runtime = runtimeProfile(state.current?.provider ?? '', model)
       return runtime?.contextWindow === currentRuntime.contextWindow && runtime.kvCache === kvCache
     })
@@ -1551,7 +1579,7 @@ export function ModelSelect(
                         step={1}
                         value={Math.max(0, contextChoices.findIndex(context => context === contextWindow))}
                         disabled={busy}
-                        onChange={event => {
+                        onChange={(event) => {
                           const nextContext = contextChoices.at(Number(event.currentTarget.value))
                           if (nextContext !== undefined) chooseContext(nextContext)
                         }}
@@ -1579,7 +1607,10 @@ export function ModelSelect(
                       step={1}
                       value={Math.max(0, compactionSteps.indexOf(compactionPercent))}
                       disabled={busy}
-                      onChange={event => { chooseCompactionPercent(compactionSteps[Number(event.currentTarget.value)]!) }}
+                      onChange={(event) => {
+                        const step = compactionSteps[Number(event.currentTarget.value)]
+                        if (step !== undefined) chooseCompactionPercent(step)
+                      }}
                     />
                     <div className={css.contextSliderLabels}>
                       {compactionSteps.map(percent => <span key={percent}>{percent}%</span>)}

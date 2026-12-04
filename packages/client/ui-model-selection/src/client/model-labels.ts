@@ -47,10 +47,23 @@ export function humanizeModelId(id: string): string {
  * @param catalogName - `name` advertised by the Host, when any.
  * @returns the label to render.
  */
+/** A trailing `(compact 25%)` on a variant row's advertised name: a setting, not a model. */
+const VARIANT_SUFFIX = /\s*\(compact\s+\d+\s*%\)\s*$/i
+
+/**
+ * Drop the deployment suffix from a variant row's name so the collapsed row
+ * reads as the model, not as the settings it happens to pin.
+ * @param name - label as the catalog advertises it.
+ * @returns the label without a trailing `(compact N%)`.
+ */
+export function stripVariantSuffix(name: string): string {
+  return name.replace(VARIANT_SUFFIX, '').trim()
+}
+
 export function modelLabel(
   provider: string, model: string, profileName?: string, catalogName?: string,
 ): string {
-  return LABELS[`${provider}/${model}`]
+  return stripVariantSuffix(LABELS[`${provider}/${model}`]
     ?? profileName
-    ?? (catalogName !== undefined && catalogName !== model ? catalogName : humanizeModelId(model))
+    ?? (catalogName !== undefined && catalogName !== model ? catalogName : humanizeModelId(model)))
 }
