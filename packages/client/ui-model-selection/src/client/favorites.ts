@@ -9,6 +9,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { baseId } from './variants.ts'
 
 /** Persisted favorite identity list, newest first. */
 interface FavoritesState {
@@ -35,14 +36,16 @@ if (store.getSnapshot().seeded !== true) {
 }
 
 /**
- * Resolve the favorite identity of one catalog row.
+ * Resolve the favorite identity of one catalog row. The variant suffix is
+ * stripped first, so starring a model survives moving its context or
+ * compaction slider and the star follows the base row.
  * @param provider - provider group id.
  * @param model - model id within the provider.
  * @param family - weight family from the runtime profile, when declared.
  * @returns the stable favorite key.
  */
 export function favoriteKey(provider: string, model: string, family?: string): string {
-  return `${provider}/${family ?? model}`
+  return `${provider}/${family ?? baseId(model)}`
 }
 
 /**

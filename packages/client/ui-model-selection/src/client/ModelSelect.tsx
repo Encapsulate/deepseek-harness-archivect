@@ -44,6 +44,7 @@ import { orderModelProviders } from './provider-order.ts'
 import { favoriteKey, toggleFavorite, useFavoriteKeys } from './favorites.ts'
 import { modelCard, modelCardUrl, type CardVerification } from './model-cards.ts'
 import { modelLabel as describeModel } from './model-labels.ts'
+import { baseId, collapse, nearest, parseVariant } from './variants.ts'
 import type { ModelKey } from './locales.ts'
 import { RestartRow } from './RestartRow.tsx'
 import { ModelContextMenu, type ModelContextAction } from './ModelContextMenu.tsx'
@@ -460,20 +461,37 @@ export const LOCAL_RUNTIME_PROFILES: Readonly<Record<string, LocalRuntimeProfile
 function runtimeProfile(provider: string, model: ModelCatalogModel): LocalRuntimeProfile {
   const explicit = LOCAL_RUNTIME_PROFILES[`${provider}/${model.id}`]
   if (explicit !== undefined) return explicit
-  const virtual = model.id.match(/^(.*)-ctx-(\d+)-compact-(25|35|50|65)$/)
-  if (virtual !== null) {
-    const base = LOCAL_RUNTIME_PROFILES[`${provider}/${virtual[1]}`]
+  // Variant ids are settings, not models: inherit the base row's identity and
+  // take context/compaction from the id. Parsing here is what lets a model
+  // that nobody registered in the table still collapse and expose sliders.
+  const variant = parseVariant(model.id)
+  if (variant !== null) {
+    const base = LOCAL_RUNTIME_PROFILES[`${provider}/${variant.base}`]
     return {
       ...(base ?? {}),
-      contextWindow: Number(virtual[2]),
+      contextWindow: variant.context ?? base?.contextWindow ?? model.contextWindow ?? 0,
       kvCache: base?.kvCache ?? (provider === 'ollama-local' ? 'f16' : 'engine'),
-      ...(base?.family === undefined ? { family: `compaction:${provider}:${virtual[1]}` } : {}),
+      ...(base?.family === undefined ? { family: `variant:${provider}:${variant.base}` } : {}),
     }
   }
   return {
     contextWindow: model.contextWindow ?? 0,
     kvCache: provider === 'ollama-local' ? 'f16' : 'engine',
   }
+}
+
+/**
+ * Identity a picker row is deduplicated and compared by: the declared weight
+ * family when there is one, otherwise the parsed base id. Families exist
+ * because some deployments bake the context into the name (`-128k-q8`) where
+ * the id carries no `-ctx-` part to parse.
+ * @param provider - provider group id.
+ * @param model - model or its id.
+ * @returns the row identity.
+ */
+function identityOf(provider: string, model: ModelCatalogModel | string): string {
+  const id = typeof model === 'string' ? model : model.id
+  return LOCAL_RUNTIME_PROFILES[`${provider}/${id}`]?.family ?? baseId(id)
 }
 
 function displayModelName(provider: string, model: ModelCatalogModel): string {
@@ -498,10 +516,7 @@ function sameDisplayedModel(
   current: ModelSelection | null,
 ): boolean {
   if (current === null || current.provider !== provider) return false
-  const candidate = LOCAL_RUNTIME_PROFILES[`${provider}/${model}`]
-  const selected = LOCAL_RUNTIME_PROFILES[`${current.provider}/${current.model}`]
-  if (candidate?.family !== undefined) return candidate.family === selected?.family
-  return current.model === model
+  return identityOf(provider, current.model) === identityOf(provider, model)
 }
 
 function tokenLabel(tokens: number | undefined): string {
@@ -520,37 +535,8 @@ function kvLabel(cache: KvCache): string {
 }
 
 const OUTPUT_TOKEN_STEPS = [512, 1_024, 2_048, 4_096, 8_192, 16_384, 32_768, 65_536, 131_072, 262_144]
-const NINFER_COMPACTION_STEPS = [25, 35, 50, 65] as const
-const QWEN36_COMPACTION_STEPS = [60, 65, 70] as const
-const STRATA_CODER_COMPACTION_STEPS = [25, 35, 50, 65] as const
-
-function ninferCompactionPercent(model: string | undefined): number {
-  const match = model?.match(/-215k-compact-(25|35|50|65)$/)
-  // String#match returns null when the canonical 215K profile has no
-  // compaction suffix. Treat it as the normal 50% default instead of
-  // dereferencing match[1] and crashing the entire composer model seat.
-  return match === null || match === undefined ? 50 : Number(match[1])
-}
-
-function qwen36CompactionPercent(model: string | undefined): number {
-  const match = model?.match(/q4_k_m-compact-(60|65|70)$/)
-  return match === null || match === undefined ? 65 : Number(match[1])
-}
-
-function strataCoderCompactionPercent(model: string | undefined): number {
-  const match = model?.match(/iq1_m-compact-(25|35|50|65)$/)
-  return match === null || match === undefined ? 50 : Number(match[1])
-}
-
-function veniceCompactionPercent(model: string | undefined): number {
-  const match = model?.match(/-compact-(25|35|50|65)$/)
-  return match === null || match === undefined ? 50 : Number(match[1])
-}
-
-function virtualCompactionPercent(model: string | undefined): number {
-  const match = model?.match(/-ctx-\d+-compact-(25|35|50|65)$/)
-  return match === null || match === undefined ? 50 : Number(match[1])
-}
+/** Ladder used when the catalog snapshot does not spell the shipped steps out. */
+const GENERIC_COMPACTION_STEPS = [25, 35, 50, 65] as const
 
 function outputTokenChoices(maxTokens: number | undefined): number[] {
   if (maxTokens === undefined) return []
@@ -617,15 +603,15 @@ export function ModelSelect(
           : { reasoningEffort: model.reasoning.defaultEffort },
       } satisfies ModelSelection,
     }))), [catalogGroups])
-  // Context/KV profiles are implementation choices, not separate model
-  // identities. Keep one row per weight family and expose concrete deployed
-  // profiles through Settings below Model and Effort.
+  // Context/KV/compaction profiles are implementation choices, not separate
+  // model identities. One row per base id, with the parts offered as sliders
+  // below: collapsing by parsed base is what keeps an unregistered model from
+  // leaking every one of its variants into the list.
   const groups = useMemo(() => catalogGroups.map(group => ({
     ...group,
-    models: group.models.filter(model => {
-      const runtime = runtimeProfile(group.id, model)
-      return runtime.family === undefined || runtime.primary === true
-    }),
+    // A declared family is the stronger identity: some families bake their
+    // context into the name (`-128k`), so parsing alone would split them.
+    models: collapse(group.models, model => identityOf(group.id, model)),
   })), [catalogGroups])
   const choices = useMemo(() => groups.flatMap(group =>
     group.models.map(model => ({
@@ -700,12 +686,16 @@ export function ModelSelect(
   const currentRuntime = currentChoice === undefined
     ? undefined
     : runtimeProfile(currentChoice.group.id, currentChoice.model)
+  // Every catalog row addressing the same base model, however the id spells
+  // it. The sliders below are a projection of this set, so they appear exactly
+  // when the deployment actually offers a choice.
   const runtimeProfiles = useMemo(() => {
     if (state.current === null || currentRuntime === undefined) return []
-    if (currentRuntime.family === undefined) return currentChoice === undefined ? [] : [currentChoice.model]
-    return (catalogGroups.find(group => group.id === state.current?.provider)?.models ?? [])
-      .filter(model => runtimeProfile(state.current?.provider ?? '', model).family === currentRuntime.family)
-  }, [catalogGroups, currentChoice, currentRuntime, state.current])
+    const { provider, model } = state.current
+    const identity = identityOf(provider, model)
+    return (catalogGroups.find(group => group.id === provider)?.models ?? [])
+      .filter(candidate => identityOf(provider, candidate) === identity)
+  }, [catalogGroups, currentRuntime, state.current])
   const contextChoices = [...new Set(runtimeProfiles.map(model => runtimeProfile(state.current?.provider ?? '', model).contextWindow)
     .filter(value => value > 0))].sort((a, b) => a - b)
   // The 3D-Coder routes are registered without catalog efforts; Qwen's chat
@@ -736,36 +726,23 @@ export function ModelSelect(
     .filter(model => runtimeProfile(state.current?.provider ?? '', model).contextWindow === currentRuntime.contextWindow)
     .map(model => runtimeProfile(state.current?.provider ?? '', model).kvCache))]
   const contextWindow = currentRuntime?.contextWindow ?? currentChoice?.model.contextWindow
-  // Local providers advertise virtual compaction routes generated from every
-  // context-capable model. Keep the control available even while a refreshed
-  // catalog is still settling; chooseCompactionPercent submits the same
-  // deterministic virtual route directly if the row is not in this snapshot.
-  const hasVirtualCompactionControl = currentRuntime?.family !== undefined
-    && state.current?.provider !== 'venice'
-  const hasNinferCompactionControl = state.current?.provider === 'ninfer-v100'
-    && contextWindow === 262_144
-  const hasQwen36CompactionControl = state.current?.provider === 'ollama-local'
-    && currentRuntime?.family === 'qwen36-uncensored'
-  const hasStrataCoderCompactionControl = state.current?.provider === 'ollama-local'
-    && currentRuntime?.family === 'strata-coder'
-  const hasVeniceCompactionControl = state.current?.provider === 'venice'
-    && currentRuntime?.family?.startsWith('venice-') === true
-  const hasQwen35CoderControl = (state.current?.provider === 'qwen35-3dcoder-gpu'
-    || state.current?.provider === 'qwen35-3dcoder-local')
-    && currentRuntime?.family?.startsWith('qwen35-3dcoder') === true
-  const hasCompactionControl = hasNinferCompactionControl || hasQwen36CompactionControl
-    || hasStrataCoderCompactionControl || hasVeniceCompactionControl || hasQwen35CoderControl
-    || hasVirtualCompactionControl
-  const compactionSteps: readonly number[] = hasQwen36CompactionControl
-    ? QWEN36_COMPACTION_STEPS : hasStrataCoderCompactionControl
-      ? STRATA_CODER_COMPACTION_STEPS : (hasNinferCompactionControl || hasVeniceCompactionControl)
-        ? NINFER_COMPACTION_STEPS : [25, 35, 50, 65]
-  const compactionPercent = hasQwen35CoderControl
-    ? virtualCompactionPercent(state.current?.model) : hasQwen36CompactionControl
-    ? qwen36CompactionPercent(state.current?.model) : hasStrataCoderCompactionControl
-      ? strataCoderCompactionPercent(state.current?.model) : hasVeniceCompactionControl
-        ? veniceCompactionPercent(state.current?.model) : hasNinferCompactionControl
-          ? ninferCompactionPercent(state.current?.model) : virtualCompactionPercent(state.current?.model)
+  // Offer the ordinary ladder whenever the deployment ships a subset of it, so
+  // a thin snapshot (two live steps) still slides across the familiar range and
+  // snaps to whatever exists. A family with its own scale (Qwen 3.6's 60/65/70)
+  // keeps that scale instead.
+  const compactionSteps: readonly number[] = useMemo(() => {
+    const shipped = [...new Set(runtimeProfiles
+      .map(model => parseVariant(model.id)?.percent)
+      .filter((value): value is number => value !== undefined))]
+      .sort((left, right) => left - right)
+    if (shipped.length < 2) return GENERIC_COMPACTION_STEPS
+    return shipped.every(step => GENERIC_COMPACTION_STEPS.includes(step as 25 | 35 | 50 | 65))
+      ? GENERIC_COMPACTION_STEPS
+      : shipped
+  }, [runtimeProfiles])
+  const hasCompactionControl = compactionSteps.length > 1
+  const compactionPercent = parseVariant(state.current?.model ?? '')?.percent
+    ?? compactionSteps[Math.floor(compactionSteps.length / 2)]!
   const maxOutput = state.current?.maxTokens ?? currentChoice?.model.maxTokens
   const maxOutputChoices = outputTokenChoices(currentChoice?.model.maxTokens)
   const settingsSummary = currentRuntime === undefined
@@ -1148,41 +1125,32 @@ export function ModelSelect(
     })
   }
 
+  /**
+   * Move to the catalog row nearest the wanted context and compaction. Rows
+   * are chosen, never synthesised, so a slider cannot point at an id the host
+   * does not advertise.
+   * @param wanted - desired context and/or compaction percent.
+   */
+  const chooseVariant = (wanted: { context?: number | undefined; percent?: number | undefined }): void => {
+    if (state.current === null) return
+    const identity = identityOf(state.current.provider, state.current.model)
+    const id = nearest(runtimeProfiles.map(model => ({
+      id: model.id,
+      context: runtimeProfile(state.current?.provider ?? '', model).contextWindow,
+      percent: parseVariant(model.id)?.percent,
+    })), { base: identity, context: wanted.context, percent: wanted.percent })
+    const matching = runtimeProfiles.find(model => model.id === id)
+    if (matching !== undefined) chooseRuntimeProfile(matching)
+  }
+
   const chooseContext = (context: number): void => {
     if (currentRuntime === undefined) return
-    const matching = runtimeProfiles.find(model => {
-      const runtime = runtimeProfile(state.current?.provider ?? '', model)
-      return runtime?.contextWindow === context && runtime.kvCache === currentRuntime.kvCache
-        && (!hasCompactionControl || (hasVeniceCompactionControl
-          ? veniceCompactionPercent(model.id) : virtualCompactionPercent(model.id)) === compactionPercent)
-    }) ?? runtimeProfiles.find(model => runtimeProfile(state.current?.provider ?? '', model).contextWindow === context)
-    if (matching !== undefined) chooseRuntimeProfile(matching)
+    chooseVariant({ context, percent: hasCompactionControl ? compactionPercent : undefined })
   }
 
   const chooseCompactionPercent = (percent: number): void => {
     if (state.current === null || !hasCompactionControl) return
-    const profileId = hasVeniceCompactionControl
-      ? `${state.current.model.replace(/-ctx-\d+-compact-(?:25|35|50|65)$/, '')}-ctx-${String(contextWindow)}-compact-${String(percent)}`
-      : hasQwen36CompactionControl
-      ? `qwen3.6-35b-a3b-uncensored:q4_k_m-compact-${String(percent)}`
-      : hasStrataCoderCompactionControl
-        ? `qwen3.8-flash-next-coder-iq1_m-compact-${String(percent)}`
-        : hasNinferCompactionControl
-          ? `qwen3.8-27b-nvfp4-215k-compact-${String(percent)}`
-          : `${state.current.model.replace(/-ctx-\d+-compact-(?:25|35|50|65)$/, '')}-ctx-${String(contextWindow)}-compact-${String(percent)}`
-    const matching = runtimeProfiles.find(model => model.id === profileId)
-    if (matching !== undefined) {
-      chooseRuntimeProfile(matching)
-    } else if (!hasVeniceCompactionControl && !hasQwen36CompactionControl
-      && !hasStrataCoderCompactionControl && !hasNinferCompactionControl
-      && state.current !== null) {
-      submit({
-        provider: state.current.provider,
-        model: profileId,
-        ...effectiveEffort === undefined ? {} : { reasoningEffort: effectiveEffort },
-        ...state.current.maxTokens === undefined ? {} : { maxTokens: state.current.maxTokens },
-      })
-    }
+    chooseVariant({ context: contextWindow, percent })
   }
 
   const chooseKvCache = (kvCache: KvCache): void => {
@@ -1547,15 +1515,12 @@ export function ModelSelect(
                     <div className={css.contextSliderLabels}>
                       {compactionSteps.map(percent => <span key={percent}>{percent}%</span>)}
                     </div>
-                    <span className={css.settingValue}>{hasQwen35CoderControl
-                      ? `Summarizes older turns at ${String(compactionPercent)}% of ${tokenLabel(contextWindow)} and retains the newest 8K.`
-                      : hasVeniceCompactionControl
-                      ? t('settings.compactionGeneric', { percent: String(compactionPercent), context: tokenLabel(contextWindow) })
-                      : hasQwen36CompactionControl
-                      ? `Summarizes older turns at ${String(compactionPercent)}% of 32K. The 60% minimum stays above this agent's 17.8K fixed prompt.`
-                      : hasStrataCoderCompactionControl
-                        ? `Summarizes older turns at ${String(compactionPercent)}% of 128K and retains the newest 16K.`
-                        : `Summarizes older turns at ${String(compactionPercent)}% of 256K and retains the newest 32K.`}</span>
+                    <span className={css.settingValue}>
+                      {t('settings.compactionGeneric', {
+                        percent: String(compactionPercent),
+                        context: tokenLabel(contextWindow),
+                      })}
+                    </span>
                   </div>
                 </div>
               )}
