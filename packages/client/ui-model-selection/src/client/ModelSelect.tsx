@@ -458,7 +458,7 @@ export const LOCAL_RUNTIME_PROFILES: Readonly<Record<string, LocalRuntimeProfile
   'flash-next-local/qwen3.8-flash-next-uncensored-q4-k-m': { contextWindow: 16_384, kvCache: 'f16' },
 }
 
-function runtimeProfile(provider: string, model: ModelCatalogModel): LocalRuntimeProfile {
+function runtimeProfile(provider: string, model: { id: string; contextWindow?: number }): LocalRuntimeProfile {
   const explicit = LOCAL_RUNTIME_PROFILES[`${provider}/${model.id}`]
   if (explicit !== undefined) return explicit
   // Variant ids are settings, not models: inherit the base row's identity and
@@ -478,6 +478,19 @@ function runtimeProfile(provider: string, model: ModelCatalogModel): LocalRuntim
     contextWindow: model.contextWindow ?? 0,
     kvCache: provider === 'ollama-local' ? 'f16' : 'engine',
   }
+}
+
+/** Table ids per provider, cached: the table is module-static. */
+const TABLE_IDS = new Map<string, string[]>()
+function tableIds(provider: string): string[] {
+  const cached = TABLE_IDS.get(provider)
+  if (cached !== undefined) return cached
+  const prefix = `${provider}/`
+  const ids = Object.keys(LOCAL_RUNTIME_PROFILES)
+    .filter(key => key.startsWith(prefix))
+    .map(key => key.slice(prefix.length))
+  TABLE_IDS.set(provider, ids)
+  return ids
 }
 
 /**
@@ -693,23 +706,43 @@ export function ModelSelect(
     const target = visibleModels.findIndex(model => isResidentRow(residentModels, model.provider, model.model))
     if (target >= 0) setHighlightedIndex(target)
   }, [open, residentModels, visibleModels])
-  const selectedIndex = state.current === null
-    ? -1
-    : catalogChoices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
+  // The selected row is matched by identity, not by id: a slider may have
+  // synthesised a variant id the catalog no longer lists, and the base row is
+  // still the right carrier for its effort and output metadata.
+  const selectedIndex = state.current === null ? -1 : (() => {
+    const provider = state.current?.provider
+    const exact = catalogChoices.findIndex(choice =>
+      choice.selection.provider === provider && choice.selection.model === state.current?.model)
+    if (exact >= 0) return exact
+    const identity = identities.get(state.current!.model) ?? state.current!.model
+    return catalogChoices.findIndex(choice => choice.selection.provider === provider
+      && (identities.get(choice.selection.model) ?? choice.selection.model) === identity)
+  })()
   const currentChoice = catalogChoices[selectedIndex]
-  const currentRuntime = currentChoice === undefined
+  // Resolve the runtime from the *selected* id so the settings show the
+  // deployed context rather than the base row's default.
+  const currentRuntime = state.current === null
     ? undefined
-    : runtimeProfile(currentChoice.group.id, currentChoice.model)
-  // Every catalog row addressing the same base model, however the id spells
-  // it. The sliders below are a projection of this set, so they appear exactly
-  // when the deployment actually offers a choice.
+    : runtimeProfile(state.current.provider, {
+      id: state.current.model,
+      // Carry the catalog's window as the fallback for a synthesised id the
+      // table does not describe.
+      ...currentChoice?.model.contextWindow === undefined
+        ? {}
+        : { contextWindow: currentChoice.model.contextWindow },
+    })
+  // The slider options come from the runtime table, not the catalog: the table
+  // still describes every deployed context and compaction step, while the
+  // catalog lists one row per model.
   const runtimeProfiles = useMemo(() => {
     if (state.current === null || currentRuntime === undefined) return []
     const { provider, model } = state.current
     const identity = identities.get(model) ?? model
-    return (catalogGroups.find(group => group.id === provider)?.models ?? [])
-      .filter(candidate => (identities.get(candidate.id) ?? candidate.id) === identity)
-  }, [catalogGroups, currentRuntime, state.current])
+    const known = new Set(tableIds(provider))
+    return tableIds(provider)
+      .filter(id => (LOCAL_RUNTIME_PROFILES[`${provider}/${id}`]?.family ?? variantBase(id, known)) === identity)
+      .map(id => ({ id }))
+  }, [currentRuntime, identities, state.current])
   const contextChoices = [...new Set(runtimeProfiles.map(model => runtimeProfile(state.current?.provider ?? '', model).contextWindow)
     .filter(value => value > 0))].sort((a, b) => a - b)
   // The 3D-Coder routes are registered without catalog efforts; Qwen's chat
@@ -1115,17 +1148,23 @@ export function ModelSelect(
     submit(selection)
   }
 
-  const chooseRuntimeProfile = (profile: ModelCatalogModel): void => {
+  /**
+   * Submit one runtime row. Metadata comes from the selected base row, because
+   * a slider may target a combination the catalog no longer lists.
+   * @param profile - the row to move to.
+   */
+  const chooseRuntimeProfile = (profile: { id: string }): void => {
     if (state.current === null) return
+    const meta = currentChoice?.model
     const keepsEffort = effectiveEffort !== undefined
-      && profile.reasoning?.efforts.some(level => level.id === effectiveEffort) === true
+      && meta?.reasoning?.efforts.some(level => level.id === effectiveEffort) === true
     submit({
       provider: state.current.provider,
       model: profile.id,
       ...keepsEffort ? { reasoningEffort: effectiveEffort } : {},
       ...state.current.maxTokens === undefined
         ? {}
-        : { maxTokens: Math.min(state.current.maxTokens, profile.maxTokens ?? state.current.maxTokens) },
+        : { maxTokens: Math.min(state.current.maxTokens, meta?.maxTokens ?? state.current.maxTokens) },
     })
   }
 
@@ -1147,13 +1186,30 @@ export function ModelSelect(
    */
   const chooseVariant = (wanted: { context?: number | undefined; percent?: number | undefined }): void => {
     if (state.current === null) return
-    const id = nearest(runtimeProfiles.map(model => ({
+    const provider = state.current.provider
+    const identity = identities.get(state.current.model) ?? state.current.model
+    const nearestId = nearest(runtimeProfiles.map(model => ({
       id: model.id,
-      context: runtimeProfile(state.current?.provider ?? '', model).contextWindow,
+      context: runtimeProfile(provider, model).contextWindow,
       percent: parseVariant(model.id)?.percent,
-    })), { base: state.current.model, context: wanted.context, percent: wanted.percent })
-    const matching = runtimeProfiles.find(model => model.id === id)
+    })), { base: identity, context: wanted.context, percent: wanted.percent })
+    // The table may not spell every combination out; the host parses the
+    // suffix itself, so the id is built when nothing matches.
+    const context = wanted.context ?? currentRuntime?.contextWindow
+    const percent = wanted.percent ?? parseVariant(state.current.model)?.percent
+    const synthesised = context === undefined
+      ? undefined
+      : `${identity}-ctx-${String(context)}` + (percent === undefined ? '' : `-compact-${String(percent)}`)
+    const chosen = nearestId ?? synthesised
+    if (chosen === undefined) return
+    const matching = runtimeProfiles.find(model => model.id === chosen)
     if (matching !== undefined) chooseRuntimeProfile(matching)
+    else submit({
+      provider,
+      model: chosen,
+      ...effectiveEffort === undefined ? {} : { reasoningEffort: effectiveEffort },
+      ...state.current.maxTokens === undefined ? {} : { maxTokens: state.current.maxTokens },
+    })
   }
 
   const chooseContext = (context: number): void => {

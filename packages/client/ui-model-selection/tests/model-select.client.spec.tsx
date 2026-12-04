@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
@@ -383,6 +383,7 @@ describe('ModelSelect reasoning effort', () => {
 })
 
 describe('ModelSelect local runtime settings', () => {
+  beforeAll(() => { (globalThis as any).window.__MSDEBUG = true })
   const cyberModels: ModelDirectoryState['groups'][number]['models'] = [
     { id: 'cyber-27b-16k-f16', name: 'Cyber 16K F16', contextWindow: 16_384, maxTokens: 8192, reasoning },
     { id: 'cyber-27b', name: 'Cyber 64K Q8', contextWindow: 65_536, maxTokens: 32768, reasoning },
