@@ -51,6 +51,8 @@
 
     - id: typert-gateway
       name: '@deepseek-ai/dsh-api-gateway'
+      config:
+        websocketHeartbeatIntervalMs: 15000
 
     - id: session-title
       name: '@deepseek-ai/dsh-session-title'
@@ -519,6 +521,11 @@
         minP: 0.02
         repetitionPenalty: 1.05
         filterOpeners: true
+        # Venice rejects `min_p` on every speculative route (400
+        # INVALID_REQUEST), so the provider is the stable unit: a new Venice
+        # model needs no per-model list entry.
+        noMinPProviders:
+          - venice
 
     # Agents created at startup. The base stays empty; raw overlays may create
     # agents, while Web creates sessions on client request.

@@ -68,6 +68,8 @@ export interface Config {
   enabled?: boolean
   /** Per-request temperature proposed at `agent/request`. */
   temperature?: number
+  /** Provider routes that reject sampling controls entirely. */
+  noSamplingProviders?: string[]
   /** `top_p` merged into OpenAI-compatible request bodies. */
   topP?: number
   /** `min_p` merged into OpenAI-compatible request bodies. */
@@ -77,6 +79,13 @@ export interface Config {
    * decoding rejects it); every other sampling scalar is still sent to them.
    */
   noMinPModels?: string[]
+  /**
+   * Providers whose whole catalog rejects `min_p`. Venice answers every
+   * speculative route with 400 INVALID_REQUEST ("min_p and logit_bias ... not
+   * yet supported with speculative decoding"), so the provider is the stable
+   * unit: a new Venice model needs no list entry.
+   */
+  noMinPProviders?: string[]
   /** `repetition_penalty` merged into OpenAI-compatible request bodies. */
   repetitionPenalty?: number
   /** Drop a leading banned opener from the first assistant text block. */
@@ -89,9 +98,11 @@ export interface Config {
 export const Config: z<Config> = z.object({
   enabled: z.boolean().default(true),
   temperature: z.number().default(0.85),
+  noSamplingProviders: z.array(z.string()).default(['openai-codex']),
   topP: z.number().default(0.95),
   minP: z.number().default(0.02),
   noMinPModels: z.array(z.string()).default(['qwen-3-8-27b']),
+  noMinPProviders: z.array(z.string()).default(['venice']),
   repetitionPenalty: z.number().default(1.05),
   filterOpeners: z.boolean().default(true),
   preamble: z.string().default(PREAMBLE),
@@ -188,16 +199,21 @@ export function apply(ctx: Context, config: Config): void {
   }), 'uncensor-layer.section()')
   ctx.on('agent/request', async (_payload, next) => {
     const resolved = await next()
+    if ((config.noSamplingProviders ?? []).includes(resolved.provider)) return resolved
     // `min_p` is the one scalar some routes reject (Venice speculative
-    // decoding); omit it for those exact models and send everything else.
-    const omitMinP = (config.noMinPModels ?? []).includes(resolved.model)
+    // decoding); omit it for those providers and exact models, and send
+    // everything else.
+    const omitMinP = (config.noMinPProviders ?? []).includes(resolved.provider)
+      || (config.noMinPModels ?? []).includes(resolved.model)
     return {
       ...resolved,
-      temperature: config.temperature,
+      ...config.temperature === undefined ? {} : { temperature: config.temperature },
       samplingParams: {
-        top_p: config.topP,
-        ...omitMinP ? {} : { min_p: config.minP },
-        repetition_penalty: config.repetitionPenalty,
+        ...config.topP === undefined ? {} : { top_p: config.topP },
+        ...omitMinP || config.minP === undefined ? {} : { min_p: config.minP },
+        ...config.repetitionPenalty === undefined
+          ? {}
+          : { repetition_penalty: config.repetitionPenalty },
       },
     }
   })
