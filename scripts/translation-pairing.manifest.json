@@ -4,10 +4,18 @@
     ".agents/notes/implemented/AGENTS.md",
     ".agents/notes/implemented/CLAUDE.md",
     ".github/review-ownership/README.md",
+    "README.md",
     "docs/AGENTS.md",
+    "docs/ARCHITECTURE.md",
+    "docs/BUILD-AND-RUN.md",
+    "docs/CHANGES-VS-UPSTREAM.md",
+    "docs/OPERATIONS.md",
     "docs/cordis-api/inherited.md",
     "docs/i18n/style-samples.md",
     "docs/i18n/terminology.md",
-    "docs/i18n/translation-prompt.md"
+    "docs/i18n/translation-prompt.md",
+    "docs/upstream-delta/README.md",
+    "docs/upstream/README.upstream.md",
+    "docs/upstream/README.upstream.zh.md"
   ]
 }

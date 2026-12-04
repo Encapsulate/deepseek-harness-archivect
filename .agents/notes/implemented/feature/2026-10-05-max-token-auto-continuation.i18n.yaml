@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-10-05-max-token-auto-continuation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-10-05-max-token-auto-continuation.md
+/agent-note-bounded-automatic-continuation-after-output-token-limits:
+  en: 92654584bb7cd81f
+  zh: 0597158a12ccbf45
+/agent-note-bounded-automatic-continuation-after-output-token-limits/problem:
+  en: 3b0ac177a63099e6
+  zh: e3c24425dd896b2d
+/agent-note-bounded-automatic-continuation-after-output-token-limits/decision:
+  en: 954dde4d792f40b8
+  zh: 677dc34f44a9e1f9
+/agent-note-bounded-automatic-continuation-after-output-token-limits/alternatives-considered:
+  en: ff51a4c1d45cd42b
+  zh: f262f52a0800ddbc
+/agent-note-bounded-automatic-continuation-after-output-token-limits/consequences:
+  en: 4d5c3b6e3857d381
+  zh: 2e488845b4c95866

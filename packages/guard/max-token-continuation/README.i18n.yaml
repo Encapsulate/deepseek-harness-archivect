@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/guard/max-token-continuation/README.md
+/:
+  en: b662fc6d428c7e82
+  zh: 99115c32d649ddf0
+/deepseek-ai-dsh-max-token-continuation:
+  en: a3173089751e2df4
+  zh: 24edb103231def5e
+/deepseek-ai-dsh-max-token-continuation/summary:
+  en: 99fd9b7cbd74dcd2
+  zh: eb5e7f299e5f1708
+/deepseek-ai-dsh-max-token-continuation/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-max-token-continuation/use-this-package:
+  en: dd0a083557440adb
+  zh: 1f64666767e0ab94
+/deepseek-ai-dsh-max-token-continuation/understand-the-implementation:
+  en: 4fe61a0b95ce538b
+  zh: 210a46d1a9741597
+/deepseek-ai-dsh-max-token-continuation/further-exploration:
+  en: f5deb549af35192c
+  zh: 9708c62b3347283e
+/deepseek-ai-dsh-max-token-continuation/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-max-token-continuation/model-experience/conditional-continuation-notice:
+  en: e72e83bd094c60c9
+  zh: 075c6ebf0f9f4521
+/deepseek-ai-dsh-max-token-continuation/model-experience/conditional-continuation-notice/what-the-model-sees:
+  en: 4c49ca25c03fc31a
+  zh: df5dbf5f1ba88768
+/deepseek-ai-dsh-max-token-continuation/model-experience/conditional-continuation-notice/token-effect:
+  en: c8a091260bbad34c
+  zh: b5dda0d53d80eb32
+/deepseek-ai-dsh-max-token-continuation/model-experience/conditional-continuation-notice/kv-cache-effect:
+  en: 0f89bfaa20662cd0
+  zh: e1aacf3f360ae595
+/deepseek-ai-dsh-max-token-continuation/known-limitations-and-deferred-work:
+  en: 1426daa37b4fde05
+  zh: 89cc68daf28c83b8
+/deepseek-ai-dsh-max-token-continuation/dev-note:
+  en: 5de1d6304e00c58f
+  zh: 8d8225361cfa29e5
