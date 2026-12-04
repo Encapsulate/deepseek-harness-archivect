@@ -1252,6 +1252,7 @@ describe('ModelSelect favorites and model cards', () => {
     // Only Venice's own role-play deployment has no Hub counterpart at all.
     const missing = Object.entries(LOCAL_RUNTIME_PROFILES)
       .filter(([key]) => !key.startsWith('venice/venice-uncensored-role-play'))
+      .filter(([, profile]) => profile.family !== 'venice-roleplay')
       .filter(([key, profile]) => {
         const slash = key.indexOf('/')
         return modelCard(key.slice(0, slash), key.slice(slash + 1), profile.family) === undefined

@@ -257,17 +257,190 @@ const CARDS: Readonly<Record<string, ModelCard>> = {
     verification: 'declared',
     verifiedAt: '2026-11-16',
   },
+  // Filled in when the picker began collapsing variants: a family record covers
+  // every row of that family, and the heterogeneous 4B shelf maps per model.
+  'cybertiel-mtp/cybertiel-mtp': {
+    repo: 'peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF-MTP',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'inkling-local/inkling2-mini': {
+    repo: 'AtomicChat/Inkling-2-Mini-Uncensored-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'ollama-local/tfcf735': {
+    repo: 'seetag/Qwen3.8-27B-TFCF-735-882-HU-NEO-CODER-MAX-MTP-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen35-3dcoder-gpu/qwen35-3dcoder': {
+    repo: 'prithivMLmods/Qwen3.5-4B-3D-Coder-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen35-3dcoder-local/qwen35-3dcoder-cpu': {
+    repo: 'prithivMLmods/Qwen3.5-4B-3D-Coder-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/qwen3-4b-instruct-2507': {
+    repo: 'bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/huihui-qwen3-4b-abl-q4km': {
+    repo: 'mradermacher/Huihui-Qwen3-4B-Instruct-2507-abliterated-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/huihui-qwen35-4b-abl-q4km': {
+    repo: 'mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/huihui-qwen35-4b-abl-q3km': {
+    repo: 'mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/qwen3-4b-abl-gpu-8k': {
+    repo: 'huihui-ai/Huihui-Qwen3-4B-Instruct-2507-abliterated',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/qwen3-4b-abl-gpu-16k': {
+    repo: 'huihui-ai/Huihui-Qwen3-4B-Instruct-2507-abliterated',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/qwen3-4b-abl-gpu-32k': {
+    repo: 'huihui-ai/Huihui-Qwen3-4B-Instruct-2507-abliterated',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/qwen35-4b-gsq-q2kxl': {
+    repo: 'ISTA-DASLab/Qwen3.5-4B-GGUF-GSQ',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/spark-x2.6-4b-unc-gsq-rco': {
+    repo: 'abenzerps/Spark-X2.6-4B-Uncensored-GSQ-RCO-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/qwen25-coder-15b': {
+    repo: 'Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/lfm3-1.7b-instruct': {
+    repo: 'LiquidAI/LFM3-1.7B',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/minicpm5-1b-agentic-tool': {
+    repo: 'openbmb/MiniCPM5-1B',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'qwen3-4b-gpu/lfm2.5-1.2b-instruct': {
+    repo: 'LiquidAI/LFM2.5-1.2B-Instruct-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  // The same 4B shelf models, listed by the CPU provider (no family there).
+  'cpu-local/lfm2.5-1.2b-instruct': {
+    repo: 'LiquidAI/LFM2.5-1.2B-Instruct-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/lfm3-1.7b-instruct': {
+    repo: 'LiquidAI/LFM3-1.7B',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/minicpm5-1b-agentic-tool': {
+    repo: 'openbmb/MiniCPM5-1B',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/qwen25-coder-15b': {
+    repo: 'Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/qwen3-4b-instruct-2507': {
+    repo: 'bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/huihui-qwen3-4b-abl-q4km': {
+    repo: 'mradermacher/Huihui-Qwen3-4B-Instruct-2507-abliterated-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/huihui-qwen35-4b-abl-q4km': {
+    repo: 'mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/huihui-qwen35-4b-abl-q3km': {
+    repo: 'mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/qwen35-4b-gsq-q2kxl': {
+    repo: 'ISTA-DASLab/Qwen3.5-4B-GGUF-GSQ',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
+  'cpu-local/spark-x2.6-4b-unc-gsq-rco': {
+    repo: 'abenzerps/Spark-X2.6-4B-Uncensored-GSQ-RCO-GGUF',
+    files: [],
+    verification: 'derived',
+    verifiedAt: '2026-12-04',
+  },
 }
 
 /**
- * Look up the provenance record of one catalog row.
+ * Look up the provenance record of one catalog row. The family record wins, so
+ * a family of one model needs a single entry; a heterogeneous family (the 4B
+ * shelf) falls through to the model id, which is where its rows are recorded.
  * @param provider - provider group id.
  * @param model - model id within the provider.
  * @param family - weight family from the runtime profile, when declared.
  * @returns the record, or undefined when the row is unmapped.
  */
 export function modelCard(provider: string, model: string, family?: string): ModelCard | undefined {
-  return CARDS[`${provider}/${family ?? model}`]
+  return CARDS[`${provider}/${family ?? model}`] ?? CARDS[`${provider}/${model}`]
 }
 
 /**
