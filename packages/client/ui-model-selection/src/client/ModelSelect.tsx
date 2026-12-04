@@ -27,7 +27,7 @@
  */
 import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
-  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type FocusEvent, type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -815,6 +815,54 @@ export function ModelSelect(
       ? GENERIC_COMPACTION_STEPS
       : shipped
   }, [runtimeProfiles])
+  // The local Maya worker (Qwen4-35B) is re-contexted by restarting its unit: its engine takes --max-context
+  // at load, so the window is a deployment choice, not a per-request one. The host half of the ripple-ctx
+  // plugin owns that (GET/POST /dsh-ctx/state|set); this slider is its face in the settings pane.
+  const [mayaContext, setMayaContext] = useState<number | null>(null)
+  const [mayaBusy, setMayaBusy] = useState(false)
+  const [mayaNote, setMayaNote] = useState<string | null>(null)
+  const mayaSelected = state.current?.provider === 'maya-qwen4-local'
+    || state.current?.provider === 'maya-dsv41-local'
+  useEffect(() => {
+    if (!mayaSelected) return
+    let live = true
+    const read = async (): Promise<void> => {
+      try {
+        const response = await fetch('/dsh-ctx/state', { cache: 'no-store' })
+        const body = await response.json() as { models?: Array<{ name: string; context?: number; maya?: boolean }> }
+        const wanted = state.current?.model ?? ''
+        const entry = (body.models ?? []).find(model => model.maya === true && model.name === wanted)
+          ?? (body.models ?? []).find(model => model.maya === true)
+        if (live) setMayaContext(entry?.context ?? null)
+      } catch { /* the host route is absent: no slider */ }
+    }
+    void read()
+    const timer = setInterval(() => { void read() }, 20_000)
+    return () => { live = false; clearInterval(timer) }
+  }, [mayaSelected])
+  const chooseMayaContext = useCallback((tokens: number): void => {
+    keepOpenRef.current = true
+    setMayaBusy(true)
+    setMayaNote(null)
+    void fetch('/dsh-ctx/set', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: state.current?.model ?? 'qwen4-35b-a3b-heretic', tokens }),
+    })
+      .then(async (response) => {
+        const body = await response.json() as { error?: string }
+        if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+        setMayaContext(tokens)
+        setMayaNote(`reloading at ${tokenLabel(tokens)} — the engine restarts, ~90 s`)
+      })
+      .catch((error: unknown) => setMayaNote(error instanceof Error ? error.message : String(error)))
+      .finally(() => { setMayaBusy(false) })
+  }, [])
+  // 20,480 is the MTP ceiling: at or below it the drafter runs (47.6 tok/s), above it the engine
+  // skips it and decodes one token per step. It is first in the ladder for that reason.
+  const mayaContextSteps = [20_480, 32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576]
+  const hasMayaContextControl = mayaSelected && mayaContext !== null
+
   const hasCompactionControl = compactionSteps.length > 1
   const compactionPercent = parseVariant(state.current?.model ?? '')?.percent
     ?? compactionSteps[Math.floor(compactionSteps.length / 2)] ?? 50
@@ -975,7 +1023,12 @@ export function ModelSelect(
     setHighlightedIndex(0)
   }
 
+  // Sliders inside the settings pane change the selection, and a selection normally dismisses the
+  // card. The latch lets the slider's own change through without closing: it is cleared by the next
+  // close request, so anything the user does afterwards still dismisses normally.
+  const keepOpenRef = useRef(false)
   const close = (restoreFocus = false): void => {
+    if (keepOpenRef.current) { keepOpenRef.current = false; return }
     setOpen(false)
     setPane('root')
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
@@ -1214,6 +1267,7 @@ export function ModelSelect(
    */
   const chooseVariant = (wanted: { context?: number | undefined; percent?: number | undefined }): void => {
     if (state.current === null) return
+    keepOpenRef.current = true
     const provider = state.current.provider
     const identity = identities.get(state.current.model) ?? state.current.model
     const nearestId = nearest(runtimeProfiles.map(model => ({
@@ -1593,6 +1647,34 @@ export function ModelSelect(
                       : `${tokenLabel(contextWindow)} · ${t('settings.fixedProfile')}`}</span>}
                 </div>
               </div>
+
+              {hasMayaContextControl && (
+                <div className={css.settingGroup}>
+                  <div className={css.settingTitle}>Context window</div>
+                  <div className={css.settingChoices}>
+                    <input
+                      aria-label="Context window"
+                      className={css.contextSlider}
+                      type="range"
+                      min={0}
+                      max={mayaContextSteps.length - 1}
+                      step={1}
+                      value={Math.max(0, mayaContextSteps.indexOf(mayaContext))}
+                      disabled={mayaBusy}
+                      onChange={(event) => {
+                        const step = mayaContextSteps[Number(event.currentTarget.value)]
+                        if (step !== undefined && step !== mayaContext) chooseMayaContext(step)
+                      }}
+                    />
+                    <div className={css.contextSliderLabels}>
+                      {mayaContextSteps.map(step => <span key={step}>{tokenLabel(step)}</span>)}
+                    </div>
+                    <span className={css.settingValue}>
+                      {mayaBusy ? 'restarting the engine…' : mayaNote ?? `resident at ${tokenLabel(mayaContext)}`}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {hasCompactionControl && (
                 <div className={css.settingGroup}>
