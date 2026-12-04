@@ -1,0 +1,43 @@
+--- a/portal_server.py
++++ b/portal_server.py
+@@ -1856,6 +1856,7 @@
+     "humming-v100-gsq": ("humming-qwen3-8-on-demand-gateway.service", "Qwen3.8 27B 3-bit GSQ \xB7 V100", 8014),
+     "cybertiel-mtp": ("ctx-gw-cybertiel.service", "CyberTiel Coder 35B-A3B MTP \xB7 vision", 8311),
+     "maya-dsv41-local": ("maya-dsv41.service", "DeepSeek V4.1 Flash Uncensored IQ1_M \xB7 Maya", 8260),
++    "maya-qwen4-local": ("maya-qwen4.service", "Qwen4 35B-A3B Heretic Q8_0 \xB7 Maya", 8211),
+ }
+ 
+ 
+@@ -2521,7 +2522,8 @@
+             continue
+         if "llama-server" in binary or "llama_server" in binary:
+             engine = "llama.cpp"
+-        elif binary.startswith("maya-ds4") or "project-maya" in joined:
++        elif (binary.startswith("maya-ds4") or binary == "maya" or "project-maya" in joined
++              or "/build-qwen4/" in joined or "maya-qwen4" in joined):
+             engine = "Maya"
+         elif binary.startswith("strata") or "/strata/engine/strata" in joined:
+             engine = "Strata"
+@@ -2582,7 +2584,13 @@
+         if engine == "Strata" and not pack_path and "swift-27b-iq3_s" in native_path:
+             name = "swift-27b-iq3_s"
+         if engine == "Maya" and pack_path:
+-            name = "deepseek-v4.1-flash-1017-iq1_m"
++            # The DeepSeek pack keeps its historic name; every other Maya pack
++            # (Qwen4-35B, GLM-5.3) is named after its own model folder, so the
++            # panel states what is actually resident.
++            if "deepseek-iq1m" in pack_path or "dsv41" in pack_path.lower():
++                name = "deepseek-v4.1-flash-1017-iq1_m"
++            else:
++                name = Path(pack_path).parent.name
+         if engine == "Strata" and pack_path:
+             pack_name = Path(pack_path).name
+             name = {
+@@ -2596,6 +2604,7 @@
+             "deepseek-v4.1-flash-1017-rco-gsq-iq2xxs-vram": "DeepSeek V4.1 Flash 1017 · IQ2_XXS",
+             "deepseek-v4.1-flash-1017-iq1_m": "DeepSeek V4.1 Flash 1017 · IQ1_M",
+             "qwen3.8-27b-huihui-abliterated-nvfp4": "Qwen 3.8 27B Huihui · NVFP4",
++            "Qwen4-35B-A3B-Heretic-Q8_0": "Qwen4 35B-A3B Heretic · Q8_0",
+         }.get(name, name)
+         context_raw = option("--ctx-size", "--max-model-len", "--max-seq-len", "--max-context", "-c")
+         try:

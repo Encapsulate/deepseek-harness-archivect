@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+import os
+import json
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+import yaml
+
+
+class JsExpression(str):
+    """Preserve Cordis ``!!js`` expressions while inspecting/re-writing YAML."""
+
+
+class PatchLoader(yaml.SafeLoader):
+    pass
+
+
+class PatchDumper(yaml.SafeDumper):
+    pass
+
+
+PatchLoader.add_constructor(
+    "tag:yaml.org,2002:js",
+    lambda loader, node: JsExpression(loader.construct_scalar(node)),
+)
+PatchDumper.add_representer(
+    JsExpression,
+    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:js", str(value)),
+)
+
+# YAML 1.1 reads these bare words as booleans/None.  Quote them wherever they
+# appear as strings so ``off`` survives a rewrite as the string the Harness
+# schema expects instead of turning into boolean false.
+_AMBIGUOUS_SCALARS = {"off", "on", "yes", "no", "y", "n", "true", "false", "null", "~"}
+
+
+def _represent_str(dumper, value):
+    style = "'" if value.strip().lower() in _AMBIGUOUS_SCALARS else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+
+PatchDumper.add_representer(str, _represent_str)
+
+
+PATCH_PATH = Path(os.environ.get("DSH_CORDIS_PATCH", "/home/user/.dsh-v020rc2/profiles/web/cordis.patch.yml"))
+COMPACTION_STEPS = (25, 35, 50, 65)
+LOCAL_COMPACTION_PROVIDERS = {
+    "ollama-local",
+    "qwen-vision-local",
+    "qwen3-4b-gpu",
+    "ninfer-v100",
+    "onecat-v100-think",
+    "onecat-v100-fast",
+    "humming-v100-gsq",
+    "colibri-v100-v4",
+    "strata-dsv41-local",
+    "maya-dsv41-local",
+    "flash-next-local",
+    "flash-next-swift15-rco",
+    "flash-next-gsq-rco",
+    "flash-next-coder",
+    "flash-next-uncensored-strata",
+    "swift27-strata",
+    "swift27-fast",
+}
+
+
+def run(args):
+    return subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout
+
+
+def opt(argv, name):
+    for i, arg in enumerate(argv):
+        if arg == name and i + 1 < len(argv):
+            return argv[i + 1]
+        if arg.startswith(name + "="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def context_from_argv(argv):
+    # `--max-context` is the Strata engine's load-time window; llama-server uses
+    # `--ctx-size`.  Both must be read or the context profile cannot be matched.
+    for name in ("--max-context", "--ctx-size", "--context-size", "-c"):
+        value = opt(argv, name)
+        if value and str(value).isdigit():
+            return int(value)
+    return None
+
+
+def closest_context_model(models, context):
+    """Pick the profile whose window matches the engine, without going under it.
+
+    A resident engine loaded at 16K must not be highlighted through a 32K
+    profile if a tighter one exists, and a window with no exact profile should
+    land on the smallest one that still covers it rather than the first entry.
+    """
+    if not models:
+        return None
+    if context:
+        exact = next((model for model in models if model.get("contextWindow") == context), None)
+        if exact is not None:
+            return exact
+        wider = [model for model in models
+                 if isinstance(model.get("contextWindow"), int) and model["contextWindow"] > context]
+        if wider:
+            return min(wider, key=lambda model: model["contextWindow"])
+    return models[0]
+
+
+def port_from_url(url):
+    parsed = urlparse(url)
+    if parsed.port:
+        return str(parsed.port)
+    if parsed.scheme == "https":
+        return "443"
+    if parsed.scheme == "http":
+        return "80"
+    return None
+
+
+def load_patch():
+    with PATCH_PATH.open() as f:
+        data = yaml.load(f, Loader=PatchLoader) or []
+    if not isinstance(data, list):
+        raise SystemExit(f"{PATCH_PATH} is not a top-level YAML list")
+    return data
+
+
+def normalize_reasoning_effort_keys(value):
+    """Repair YAML 1.1's conversion of the model effort key ``off`` to false.
+
+    PyYAML treats an unquoted ``off`` mapping key as a boolean.  A subsequent
+    safe_dump therefore writes ``false: null``, which the Harness schema
+    rejects and which disables the whole local-model provider.  The same word
+    used as the ``reasoningEffort`` *value* is stored as boolean false and makes
+    ``agent-default-model`` fail validation, which leaves the session controller
+    pending and hides every chat.  Normalize only reasoning-effort slots;
+    ordinary boolean values elsewhere stay intact.
+    """
+    changed = False
+    if isinstance(value, dict):
+        # ``reasoningEffort: off`` is a string value; YAML 1.1 still parses the
+        # bare word as boolean false, and the default-model schema rejects it.
+        if value.get("reasoningEffort") is False:
+            value["reasoningEffort"] = "off"
+            changed = True
+        efforts = value.get("reasoningEfforts")
+        if isinstance(efforts, dict) and False in efforts:
+            disabled_value = efforts.pop(False)
+            efforts.setdefault("off", disabled_value)
+            changed = True
+        for child in value.values():
+            changed = normalize_reasoning_effort_keys(child) or changed
+    elif isinstance(value, list):
+        for child in value:
+            changed = normalize_reasoning_effort_keys(child) or changed
+    return changed
+
+
+def write_patch(data):
+    tmp = PATCH_PATH.with_suffix(PATCH_PATH.suffix + ".tmp")
+    with tmp.open("w") as f:
+        f.write("# Generated/maintained by dsh-sync-vram-model for the startup default.\n")
+        yaml.dump(data, f, Dumper=PatchDumper, sort_keys=False, width=1000)
+    tmp.replace(PATCH_PATH)
+
+
+def find_providers(data):
+    for item in data:
+        if isinstance(item, dict) and item.get("id") == "llm-pi-ai":
+            return (((item.get("config") or {}).get("providers")) or {})
+    return {}
+
+
+def current_llama():
+    detector = "/home/user/.local/bin/local-vram-model-detect"
+    try:
+        detected = subprocess.run([detector], text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, timeout=3, check=False)
+        if detected.returncode == 0 and detected.stdout.strip():
+            row = json.loads(detected.stdout)
+            return {
+                "argv": shlex.split(row.get("command") or ""),
+                "cmd": row.get("command") or "",
+                "alias": row.get("alias"),
+                "port": row.get("port"),
+                "model_path": row.get("model_path"),
+                "provider": row.get("provider"),
+                "model": row.get("model"),
+            }
+    except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
+        pass
+
+    rows = run([
+        "nvidia-smi",
+        "--query-compute-apps=pid,used_memory",
+        "--format=csv,noheader,nounits",
+    ]).splitlines()
+    candidates = []
+    for row in rows:
+        parts = [part.strip() for part in row.split(",")]
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        pid = parts[0]
+        try:
+            used = int(parts[1])
+        except ValueError:
+            continue
+        cmd = run(["ps", "-p", pid, "-o", "args="]).strip()
+        # The Strata engine is a different binary from llama-server, so the
+        # biggest model on the card was invisible here and the default latched
+        # onto whatever small llama-server happened to be left running.
+        lower_cmd = cmd.lower()
+        if "llama-server" not in lower_cmd and "/strata/engine/strata" not in lower_cmd:
+            continue
+        argv = shlex.split(cmd)
+        if "--embedding" in argv or "--embeddings" in argv:
+            continue
+        if opt(argv, "--n-gpu-layers") == "0" or opt(argv, "--gpu-layers") == "0":
+            continue
+        candidates.append((used, argv, cmd))
+    if not candidates:
+        return None
+    candidates.sort(reverse=True, key=lambda item: item[0])
+    _, argv, cmd = candidates[0]
+    return {
+        "argv": argv,
+        "cmd": cmd,
+        "alias": opt(argv, "--alias"),
+        "port": opt(argv, "--port"),
+        "model_path": opt(argv, "--model") or opt(argv, "-m"),
+    }
+
+
+def provider_model_for(process, providers):
+    detected_provider = process.get("provider")
+    detected_model = process.get("model")
+    detected_ids = [
+        item.get("id") for item in (providers.get(detected_provider) or {}).get("models") or []
+        if isinstance(item, dict)
+    ]
+    if detected_provider and detected_model in detected_ids:
+        return detected_provider, detected_model
+
+    alias = process.get("alias")
+    port = process.get("port")
+    model_path = process.get("model_path") or ""
+    lower_hint = " ".join([alias or "", model_path, process.get("cmd") or ""]).lower()
+
+    # Every Strata config file defaults to port 18082 and the unit overrides it,
+    # so the port alone cannot say which worker is resident.  The model path and
+    # alias can, and they are checked first.
+    hint_providers = (
+        ("coder-iq1_m", "flash-next-coder"),
+        ("swift-1.5-iq3", "flash-next-swift15-rco"),
+        ("swift-iq3", "flash-next-swift15-rco"),
+        ("orca", "flash-next-uncensored-strata"),
+        ("swift-27b", "swift27-fast"),
+        ("cybertiel", "cybertiel-mtp"),
+        ("qwen3-4b-abl-gpu", "qwen3-4b-gpu"),
+    )
+    for needle, provider_name in hint_providers:
+        if needle in lower_hint and provider_name in providers:
+            models = [model for model in providers[provider_name].get("models") or []
+                      if isinstance(model, dict)]
+            picked = closest_context_model(models, context_from_argv(process.get("argv") or []))
+            if picked is not None:
+                return provider_name, picked.get("id")
+
+    # The resident llama-server is often the backend child, while the Harness
+    # provider is the context-reload gateway in front of it.  Resolve that
+    # gateway to the model profile matching the backend's actual context so a
+    # fresh Harness session highlights the model currently occupying VRAM.
+    gateway_by_backend_port = {
+        "18082": "flash-next-coder",
+        "18084": "swift27-fast",
+        "8280": "flash-next-gsq-rco",
+        "8290": "flash-next-swift15-rco",
+        "8300": "flash-next-uncensored-strata",
+        "8310": "swift27-strata",
+        "8320": "swift27-fast",
+        "18085": "cybertiel-mtp",
+        "18087": "qwen3-4b-gpu",
+    }
+    gateway = gateway_by_backend_port.get(port)
+    if gateway in providers:
+        models = [model for model in providers[gateway].get("models") or []
+                  if isinstance(model, dict)]
+        context = context_from_argv(process.get("argv") or [])
+        if context and models:
+            exact = next((model for model in models
+                          if model.get("contextWindow") == context), None)
+            if exact:
+                return gateway, exact.get("id")
+        if models:
+            return gateway, models[0].get("id")
+
+    # Port 18082 is the cold Strata worker behind the unified gateway.  Do not
+    # mistake a resident Strata llama-server for a direct provider merely
+    # because another stale catalog entry once reused that port.
+    ollama_models = (providers.get("ollama-local") or {}).get("models") or []
+    ollama_ids = [model.get("id") for model in ollama_models if isinstance(model, dict)]
+    if port == "18082" and "swift-1.5-iq3_xxs" in ollama_ids:
+        return "ollama-local", "swift-1.5-iq3_xxs"
+
+    for provider_name, provider in providers.items():
+        provider_port = port_from_url(str(provider.get("baseURL", "")))
+        if port and provider_port == port:
+            models = provider.get("models") or []
+            ids = [model.get("id") for model in models if isinstance(model, dict)]
+            if alias in ids:
+                return provider_name, alias
+            if ids:
+                return provider_name, ids[0]
+
+    for provider_name, provider in providers.items():
+        for model in provider.get("models") or []:
+            if isinstance(model, dict) and alias and model.get("id") == alias:
+                return provider_name, alias
+
+    if "qwen3.8" in lower_hint and "llamacpp-qwen38" in providers:
+        return "llamacpp-qwen38", "qwen3.8-27b"
+    if "cyber" in lower_hint and "ollama-local" in providers:
+        return "ollama-local", "cyber-27b"
+
+    return None
+
+
+def upsert_default(data, provider, model):
+    generated = {
+        "id": "agent-default-model",
+        "name": "@deepseek-ai/dsh-agent-default-model",
+        "config": {
+            "provider": provider,
+            "model": model,
+        },
+    }
+    data = [item for item in data if not (isinstance(item, dict) and item.get("id") == "agent-default-model")]
+    return [generated, *data]
+
+
+def ensure_local_compaction_profiles(data):
+    """Advertise virtual compaction routes for every local model profile.
+
+    The compaction engine resolves these IDs without a separate policy entry;
+    the suffix carries the threshold ratio.  Keeping the aliases in the live
+    catalog makes them selectable and lets the picker expose one shared
+    percentage control for every local context-capable provider.
+    """
+    changed = False
+    for item in data:
+        if not isinstance(item, dict) or item.get("id") != "llm-pi-ai":
+            continue
+        providers = ((item.get("config") or {}).get("providers")) or {}
+        for provider_id, provider in providers.items():
+            if provider_id not in LOCAL_COMPACTION_PROVIDERS or not isinstance(provider, dict):
+                continue
+            models = provider.get("models") or []
+            existing = {model.get("id") for model in models if isinstance(model, dict)}
+            additions = []
+            for model in models:
+                if not isinstance(model, dict):
+                    continue
+                model_id = model.get("id")
+                context = model.get("contextWindow")
+                if not isinstance(model_id, str) or not isinstance(context, int) or context <= 0:
+                    continue
+                if "-compact-" in model_id:
+                    continue
+                for percent in COMPACTION_STEPS:
+                    virtual_id = f"{model_id}-ctx-{context}-compact-{percent}"
+                    if virtual_id in existing:
+                        continue
+                    virtual = dict(model)
+                    virtual["id"] = virtual_id
+                    virtual["name"] = f"{model.get('name', model_id)} (compact {percent}%)"
+                    additions.append(virtual)
+                    existing.add(virtual_id)
+            if additions:
+                provider["models"] = [*models, *additions]
+                changed = True
+    return changed
+
+
+def resident_state_path():
+    """Remember the last resident model this script followed.
+
+    The picker's new-chat default tracks VRAM, but a manual model pick also
+    writes `agent-default-model`.  Skipping the rewrite while the resident model
+    is unchanged keeps that manual pick until the engine actually swaps, instead
+    of reverting it on the next tick.
+    """
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return Path(base) / "dsh-sync-vram-model.resident"
+
+
+def read_resident_state():
+    try:
+        return resident_state_path().read_text().strip() or None
+    except OSError:
+        return None
+
+
+def write_resident_state(value):
+    path = resident_state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n")
+    except OSError:
+        pass
+
+
+
+def current_maya_qwen4():
+    """The Qwen4-35B engine's process, when it is serving on the V100 right now."""
+    try:
+        probe = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_gpu_memory",
+                                "--format=csv,noheader,nounits"], text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2, check=False)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    for line in probe.stdout.splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        try:
+            argv = Path("/proc/%s/cmdline" % parts[0]).read_bytes().split(b"\0")
+        except OSError:
+            continue
+        joined = b" ".join(argv).decode("utf-8", "replace")
+        if "build-qwen4" in joined and "--serve" in joined and int(parts[1] or 0) > 4096:
+            return {"pid": int(parts[0]), "vram_mib": int(parts[1])}
+    return None
+
+
+def main():
+    data = load_patch()
+    normalized = normalize_reasoning_effort_keys(data)
+    virtual_profiles = ensure_local_compaction_profiles(data)
+    providers = find_providers(data)
+
+    pinned_provider = os.environ.get("DSH_PINNED_DEFAULT_PROVIDER")
+    pinned_model = os.environ.get("DSH_PINNED_DEFAULT_MODEL")
+    if bool(pinned_provider) != bool(pinned_model):
+        raise SystemExit("DSH_PINNED_DEFAULT_PROVIDER and DSH_PINNED_DEFAULT_MODEL must be set together")
+    if pinned_provider and pinned_model:
+        provider = providers.get(pinned_provider) or {}
+        model_ids = [
+            model.get("id") for model in provider.get("models") or []
+            if isinstance(model, dict)
+        ]
+        if pinned_model not in model_ids:
+            raise SystemExit(f"Pinned DeepSeek default is absent from the catalog: {pinned_provider}/{pinned_model}")
+        updated = upsert_default(data, pinned_provider, pinned_model)
+        if normalized or virtual_profiles or updated != data:
+            write_patch(updated)
+        print(f"DeepSeek default pinned: {pinned_provider}/{pinned_model}")
+        return 0
+
+    process = current_llama()
+    if not process:
+        # A Maya engine holding the card (Qwen4-35B) is as resident as a
+        # llama-server: new chats should open on it, not on the pinned default.
+        maya = current_maya_qwen4()
+        if maya and (providers.get("maya-qwen4-local") or {}).get("models"):
+            updated = upsert_default(data, "maya-qwen4-local", "qwen4-35b-a3b-heretic")
+            if normalized or virtual_profiles or updated != data:
+                write_patch(updated)
+            write_resident_state("maya-qwen4-local/qwen4-35b-a3b-heretic")
+            print("Qwen4-35B-A3B resident on the V100 (%d MiB): default set to maya-qwen4-local/qwen4-35b-a3b-heretic"
+                  % maya["vram_mib"])
+            return 0
+        write_resident_state("")
+        if normalized or virtual_profiles:
+            write_patch(data)
+            print("Repaired DeepSeek reasoning-effort keys; default model unchanged.", file=sys.stderr)
+        print("No resident non-embedding llama-server found in GPU VRAM; leaving DeepSeek default unchanged.", file=sys.stderr)
+        return 0
+    match = provider_model_for(process, providers)
+    if not match:
+        if normalized or virtual_profiles:
+            write_patch(data)
+            print("Repaired DeepSeek reasoning-effort keys; default model unchanged.", file=sys.stderr)
+        print(f"Could not map resident llama-server to DeepSeek provider/model: {process['cmd']}", file=sys.stderr)
+        return 0
+    provider, model = match
+    resident = f"{provider}/{model}"
+    if resident == read_resident_state() and not normalized and not virtual_profiles:
+        print(f"DeepSeek default already follows the resident VRAM model: {resident}")
+        return 0
+    updated = upsert_default(data, provider, model)
+    if normalized or virtual_profiles or updated != data:
+        write_patch(updated)
+    write_resident_state(resident)
+    print(f"DeepSeek default synced to resident VRAM model: {resident}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
