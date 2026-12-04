@@ -217,6 +217,7 @@ These limits define when the loop needs special care. They are current package c
 - **Config labels are fresh by default** — omitting `sessionId` creates a fresh `${id}-session-<uuid>` on every startup; exact resume-or-create behavior requires an explicit stable `sessionId`, while `resumeSessionId` requires existing persisted history.
 - **Config agents have no per-agent persona field or setup hook** — they use the deployment persona; scoped persona and tool composition are available only through the programmatic `ctx.agents.create()` / `resume()` factory options.
 - **No built-in turn budget** — tool calls or steering continue the current turn; a policy that bounds runaway turns must cancel from an existing lifecycle extension point such as `agent/turn-stopping`.
+- **The final terminal step owns the turn result** — a same-turn continuation may recover an earlier `max-tokens` finish and end `completed`; if the final attempt also reaches the ceiling, the turn remains `max-tokens`.
 
 <a id="dev-note"></a>
 ### Dev Note

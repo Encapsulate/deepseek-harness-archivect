@@ -11,3 +11,9 @@
       name: '@deepseek-ai/dsh-experimental-api-speech-to-text'
     - id: ui-voice-input
       name: '@deepseek-ai/dsh-experimental-client-ui-voice-input'
+    - id: host-voice-tts
+      name: '@deepseek-ai/dsh-experimental-host-voice-tts'
+      config:
+        port: 8096
+        maxRequestBytes: 16384
+        timeoutMs: 120000

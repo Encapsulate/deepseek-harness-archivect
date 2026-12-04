@@ -73,6 +73,26 @@ const EXCEEDS_MODEL_CONTEXT = new RegExp(
   'i',
 )
 
+/** llama.cpp-style wording that reports both the request and available capacities. */
+const EXCEEDS_AVAILABLE_CONTEXT_SIZE = new RegExp(
+  String.raw`\b(?:request|prompt|input|messages?)\b.{0,80}`
+  + String.raw`\bexceed(?:s|ed)?\b.{0,80}`
+  + String.raw`\b(?:the\s+)?available\s+context\s+(?:size|length|window)\b`,
+  'i',
+)
+
+/**
+ * Wording for a prompt that already consumed the whole window, so no output cap
+ * can make room: llama.cpp's `input (N tokens) is larger than the max context
+ * size (M tokens)` and the Strata server's `prompt (N tokens) leaves no room to
+ * answer in the context (M)`.
+ */
+const NO_ROOM_IN_CONTEXT = new RegExp(
+  String.raw`\b(?:input|prompt|request|messages?)\b.{0,80}`
+  + String.raw`\b(?:is\s+larger\s+than\s+the\s+max\s+context\s+size|leaves\s+no\s+room\s+to\s+answer\s+in\s+the\s+context)\b`,
+  'i',
+)
+
 /**
  * Recognize the context-overflow wording used by OpenAI-compatible providers
  * and library adapters. Adapters pass all available provider code, type, and
@@ -86,6 +106,8 @@ export function isContextWindowExceededError(detail: string): boolean {
     || TOO_LARGE_FOR_CONTEXT.test(detail)
     || /\b(?:input|prompt|request)\s+(?:is\s+)?too\s+(?:long|large)\s+for\s+(?:this|the)\s+model\b/i.test(detail)
     || EXCEEDS_MODEL_CONTEXT.test(detail)
+    || EXCEEDS_AVAILABLE_CONTEXT_SIZE.test(detail)
+    || NO_ROOM_IN_CONTEXT.test(detail)
 }
 
 /**

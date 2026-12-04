@@ -100,6 +100,12 @@ export interface SessionPersistenceStatOptions {
   readonly signal?: AbortSignal
 }
 
+/** Options for {@link SessionPersistence.delete}. */
+export interface SessionPersistenceDeleteOptions {
+  /** Optional cancellation observed before backend removal starts. */
+  readonly signal?: AbortSignal
+}
+
 /** Options for {@link SessionPersistence.list}. */
 export interface SessionPersistenceListOptions {
   /** Optional cancellation for backend listing work. */
@@ -199,6 +205,22 @@ export abstract class SessionPersistence extends Service {
    * @returns one snapshot per stored session.
    */
   abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+  /**
+   * Permanently remove one stored session and every artifact the backend owns
+   * for it. Removal is physical: unlike archiving, a deleted session never
+   * reappears in `stat`/`list`/`open`, and no generation survives.
+   *
+   * A session that does not exist is not an error, so a repeated delete (or a
+   * lost race with another deleter) resolves `false`. Write ownership is the
+   * caller's concern: deleting a session another process still holds open is
+   * permitted by the backend but leaves that owner writing into a removed
+   * directory.
+   * @param id - the stored session to remove.
+   * @param options - optional cancellation.
+   * @returns whether an artifact existed and was removed.
+   */
+  abstract delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<boolean>
 }
 
 export default SessionPersistence

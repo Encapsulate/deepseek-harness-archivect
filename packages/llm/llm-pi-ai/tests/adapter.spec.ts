@@ -15,6 +15,7 @@ import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { DEFAULT_MAX_REQUEST_IMAGE_BYTES, resolveProfiles } from '../src/config.ts'
+import { reducedOutputCap } from '../src/stream.ts'
 import { memoryAuth } from './auth-double.ts'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
@@ -373,6 +374,74 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.paths).toEqual(['/api/projects/openai/openai/v1/responses'])
     expect(server.headers[0]?.['api-key']).toBe('test-key')
     expect(server.headers[0]?.authorization).toBe('')
+  })
+
+  it('retries once with a smaller output cap when the engine reports prompt + max tokens overflow', async () => {
+    const server = await mockServer([
+      {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            type: 'invalid_request_error',
+            message: 'prompt (19904 tokens) + max tokens (32768) exceeds the context (32768); requests are never truncated',
+          },
+        }),
+      },
+      { events: textEvents },
+    ])
+    const ctx = await harness(server.url)
+
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [], maxTokens: 32768 })
+
+    expect(result.finish).toEqual({ kind: 'stop' })
+    // Only the successful attempt's usage is billed.
+    expect(result.usage).toEqual({ inputTokens: 3, outputTokens: 1, totalTokens: 4 })
+    const first = server.requests[0] as { max_tokens?: number }
+    const second = server.requests[1] as { max_tokens?: number }
+    expect(first.max_tokens).toBe(32768)
+    expect(second.max_tokens).toBe(32768 - 19904 - 128)
+    expect(server.paths).toEqual(['/chat/completions', '/chat/completions'])
+  })
+
+  it.each([
+    [19904, 'request ({n} tokens) exceeds the available context size (32768 tokens), try increasing it'],
+    [31500, 'prompt ({n} tokens) + max tokens (8192) exceeds the context (32768); requests are never truncated'],
+    [31400, 'prompt ({n} tokens) + max tokens (8192) exceeds the context (32768); requests are never truncated'],
+  ])('derives a usable cap when the engine reports prompt %s tokens', async (prompt, template) => {
+    const message = template.replace('{n}', String(prompt))
+    const server = await mockServer([
+      { status: 400, body: JSON.stringify({ error: { type: 'invalid_request_error', message } }) },
+      { events: textEvents },
+    ])
+    const ctx = await harness(server.url)
+
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [], maxTokens: 90168 })
+
+    expect(result.finish).toEqual({ kind: 'stop' })
+    const second = server.requests[1] as { max_tokens?: number }
+    expect(second.max_tokens).toBe(reducedOutputCap(message, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER))
+  })
+
+  it('still retries with a one-token cap when the prompt left no room to answer', async () => {
+    const server = await mockServer([
+      {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            type: 'invalid_request_error',
+            message: 'prompt (32900 tokens) leaves no room to answer in the context (32896); requests are never truncated',
+          },
+        }),
+      },
+      { events: textEvents },
+    ])
+    const ctx = await harness(server.url)
+
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [], maxTokens: 8192 })
+
+    expect(result.finish).toEqual({ kind: 'stop' })
+    const second = server.requests[1] as { max_tokens?: number }
+    expect(second.max_tokens).toBe(1)
   })
 
   it.each([

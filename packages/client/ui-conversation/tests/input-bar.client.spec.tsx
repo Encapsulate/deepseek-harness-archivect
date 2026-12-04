@@ -1016,6 +1016,26 @@ describe('running and lock semantics', () => {
     expect(ctrl.sink).toHaveBeenCalledWith('also queue', [], 'queue', expect.any(AbortSignal))
   })
 
+  it('phone Ctrl/Cmd latch accelerates Enter and exposes an explicit accelerated Send', () => {
+    const latched = bench({ running: true, busyEnter: 'steer', draft: '手机排队' })
+    const toggle = latched.view.getByRole('button', { name: '切换 Ctrl/Cmd 修饰键' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(latched.view.getByRole('button', { name: '使用 Cmd/Ctrl+Enter 方式发送' })).toBeDefined()
+    fireEvent.keyDown(latched.textarea, { key: 'Enter' })
+    expect(latched.sink).toHaveBeenCalledWith('手机排队', [], 'queue', expect.any(AbortSignal))
+
+    const explicit = bench({ running: true, busyEnter: 'queue', draft: '手机插话' })
+    fireEvent.click(explicit.view.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="切换 Ctrl/Cmd 修饰键"]',
+    )!)
+    fireEvent.click(explicit.view.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="使用 Cmd/Ctrl+Enter 方式发送"]',
+    )!)
+    expect(explicit.sink).toHaveBeenCalledWith('手机插话', [], 'steer', expect.any(AbortSignal))
+  })
+
   it('running continuable subagent keeps Send beside an independent Stop', () => {
     const { button, interruptButton, textarea, sink, stop, view, slotCalls, shell } = bench({
       running: true,

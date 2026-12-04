@@ -17,7 +17,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
-  IconPlusOutlineMedium, IconWarningOutlineRegular, Toast, Tooltip,
+  IconChevronDownOutlineRegular, IconPlusOutlineMedium, IconWarningOutlineRegular, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -49,7 +49,7 @@ export const InputBar = memo(function InputBar({
   renderSlot, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
   useProjection, sessionId, variant, disabled: inert = false, blocked,
   workspacePickerOpen = false, onRequestWorkspace,
-  placeholder, accessory,
+  placeholder, accessory, composerMinimized = false, onToggleComposerMinimized,
 }: InputBarProps) {
   const input = useInput(s => s)
   const notice = useNotices(s => s)
@@ -58,7 +58,11 @@ export const InputBar = memo(function InputBar({
   void useLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
   const commandMenuOpen = useMenuLauncher(source => source === 'command')
   const [activity, setActivity] = useState(false)
-  useEffect(() => { setActivity(false) }, [sessionId])
+  const [touchAccelerated, setTouchAccelerated] = useState(false)
+  useEffect(() => {
+    setActivity(false)
+    setTouchAccelerated(false)
+  }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
   const subagent = useSession(s => s.subagent) ?? null
@@ -181,6 +185,18 @@ export const InputBar = memo(function InputBar({
     focusDraftEditor(editor, revealSelection)
   }, [locked, sessionId, editor])
 
+  // Restoring a minimized composer returns the caret to the draft. The chip's
+  // click handler already DOM-focused the editor inside the tap's activation
+  // (Android raises the soft keyboard only then); Lexical's own focus here
+  // restores the draft selection it kept while the seat was hidden.
+  const wasComposerMinimized = useRef(composerMinimized)
+  useEffect(() => {
+    const restored = wasComposerMinimized.current && !composerMinimized
+    wasComposerMinimized.current = composerMinimized
+    if (!restored || locked || editor === null) return
+    focusDraftEditor(editor, revealSelection)
+  }, [composerMinimized, locked, editor])
+
   // A persisted draft arrives AFTER the unlock effect: DefaultConversationViews
   // adopts it in its own mount effect, and a parent's mount effect runs after
   // its children's. Reveal when the draft becomes non-empty so a restored long
@@ -246,11 +262,11 @@ export const InputBar = memo(function InputBar({
   // registration survives re-renders without re-arming per keystroke.
   const gate = useRef({
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-    intakeFiles, uploadsPending, showToast, t, canAcceptDrop,
+    touchAccelerated, intakeFiles, uploadsPending, showToast, t, canAcceptDrop,
   })
   gate.current = {
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-    intakeFiles, uploadsPending, showToast, t, canAcceptDrop,
+    touchAccelerated, intakeFiles, uploadsPending, showToast, t, canAcceptDrop,
   }
 
   useEffect(() => {
@@ -304,10 +320,17 @@ export const InputBar = memo(function InputBar({
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
   const primaryDisabled = primaryStops ? stop === undefined : empty || disabled || machineBusy || uploadsPending
   const interruptible = running && continuable
-  const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
+  const primarySubmitMode = resolveSubmitMode(
+    busyEnter,
+    running,
+    touchAccelerated ? 'accelerated' : 'enter',
+    steeringAvailable,
+  )
   const plainMessageDraft = !empty && input?.phase === 'plain' && !draft.trimStart().startsWith('/')
   const primaryLabel = primaryStops
     ? t('input.stop')
+    : touchAccelerated
+      ? t('input.acceleratedSend')
     : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
       ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
       : t('input.send')
@@ -376,6 +399,7 @@ export const InputBar = memo(function InputBar({
         ref={cardRef}
         className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
         data-composer-card
+        data-live={sessionId !== undefined ? '' : undefined}
         onClick={workspaceTrigger ? onRequestWorkspace : undefined}
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
       >
@@ -383,6 +407,19 @@ export const InputBar = memo(function InputBar({
           <div className={css.overlayAnchor}>{renderSlot('conversation.input.overlay', {})}</div>
         )}
         {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
+        {sessionId === undefined ? null : (
+          <button
+            type="button"
+            className={clsx(css.touchModifier, touchAccelerated && css.touchModifierActive)}
+            aria-label={t('input.touchModifier')}
+            aria-pressed={touchAccelerated}
+            disabled={disabled || machineBusy}
+            onMouseDown={keepFocus}
+            onClick={() => { setTouchAccelerated(value => !value) }}
+          >
+            Ctrl / ⌘
+          </button>
+        )}
         {renderSlot('conversation.input.attachments', {
           attachments,
           canAcceptDrop,
@@ -400,23 +437,39 @@ export const InputBar = memo(function InputBar({
             thing that scrolls. Chips are decorator portals inside the same
             surface, so wrapping, caret geometry, and scrolling are the
             browser's own. */}
-        <DraftEditor
-          classNames={css}
-          editor={editor}
-          scrollRef={scrollRef}
-          editable={editable}
-          editorDisabled={editorDisabled}
-          phase={input?.phase ?? 'inert'}
-          placeholderText={placeholderText}
-          ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
-          workspaceTrigger={workspaceTrigger}
-          workspacePickerOpen={workspacePickerOpen}
-          onWorkspaceKeyDown={onWorkspaceKeyDown}
-          hint={hint}
-          showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
-        />
+        <div className={css.editorRegion}>
+          <DraftEditor
+            classNames={css}
+            editor={editor}
+            scrollRef={scrollRef}
+            editable={editable}
+            editorDisabled={editorDisabled}
+            phase={input?.phase ?? 'inert'}
+            placeholderText={placeholderText}
+            ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
+            workspaceTrigger={workspaceTrigger}
+            workspacePickerOpen={workspacePickerOpen}
+            onWorkspaceKeyDown={onWorkspaceKeyDown}
+            hint={hint}
+            showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
+          />
+        </div>
         <div ref={rowRef} className={css.row}>
           <div className={css.tools} hidden={activity}>
+            {variant === 'composer' && onToggleComposerMinimized !== undefined && (
+              <Tooltip label={t('composer.minimize')} side="top" delayMs={500}>
+                <button
+                  type="button"
+                  className={css.minimizeComposer}
+                  data-composer-minimize=""
+                  aria-label={t('composer.minimize')}
+                  aria-expanded
+                  onClick={onToggleComposerMinimized}
+                >
+                  <IconChevronDownOutlineRegular size={14} />
+                </button>
+              </Tooltip>
+            )}
             <Tooltip label={t('input.commands')} side="top" delayMs={500}>
               <button
                 type="button"
@@ -476,7 +529,7 @@ export const InputBar = memo(function InputBar({
             <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled}>
               <button
                 type="button"
-                className={css.primary}
+                className={clsx(css.primary, touchAccelerated && !primaryStops && css.touchPrimaryActive)}
                 aria-label={primaryLabel}
                 disabled={primaryDisabled}
                 onMouseDown={keepFocus}

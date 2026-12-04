@@ -764,7 +764,7 @@ interface TurnEndReasonMap {
 
 ## Remote 目录与 workspace 打开
 
-`ModelCatalog` 是 `session/modelCatalog` 返回的 Host generation 模型目录：它携带部署默认值、可路由 provider id、成功的 provider 分组与相互隔离的 provider 失败。它不由某个 Session 派生，因此与 Session projection 分开保存。
+`ModelCatalog` 是 `session/modelCatalog` 返回的 Host generation 模型目录：它携带部署默认值、可路由 provider id、成功的 provider 分组、相互隔离的 provider 失败，以及每个模型公布的上下文和默认输出上限。它不由某个 Session 派生，因此与 Session projection 分开保存。
 
 `SessionOpenWorkspacePathRequest` 携带绝对路径或已按 workspace 解析的 `path`。`SessionOpenWorkspacePathValue` 确认 Host 已接受原生交接。Session-aware Client 会在已知当前 Session cwd 时据此解析相对路径；controller 将路径原样交给打开器，并通过 Session Remote 错误词汇表报告无效请求、取消与打开器失败。 可选的 `action: "reveal"` 选择文件管理器导航；省略时使用默认应用打开。
 
@@ -878,6 +878,17 @@ workspaceDesktop(): { name: string; available: boolean; fileManager: 'finder' | 
  * @returns the accepted title and durable event sequence.
  */
 @Remote('rename') rename(request: SessionRenameRequest): Promise<SessionRenameValue>
+
+/**
+ * Permanently delete one Session, its stored log, and every Workspace,
+ * archive, and pin reference. Owned running work is stopped first; unlike
+ * archiving, nothing survives for a later restore.
+ * @param request - Session identity to delete.
+ * @returns whether a stored log existed and was physically removed.
+ * @throws RemoteError `session/not-found` for an unknown identity, and
+ *   `session/active` when the Session is still live after its Agent was released.
+ */
+@Remote('delete') delete(request: SessionDeleteRequest): Promise<SessionDeleteValue>
 
 /**
  * Fork one cold-readable exact event prefix into a new Session. An omitted

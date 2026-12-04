@@ -1421,6 +1421,25 @@ describe('DeepSeekAdapter against a mock server', () => {
     })
   })
 
+  it('classifies llama.cpp available-context-size failures for compaction recovery', async () => {
+    const server = await mockServer([{
+      kind: 'http-error',
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          message: 'request (17813 tokens) exceeds the available context size (16128 tokens), try increasing it',
+          type: 'exceed_context_size_error',
+        },
+      }),
+    }])
+    const ctx = await harness(server.url)
+    const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
+    expect(result.finish).toMatchObject({
+      kind: 'error',
+      failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE },
+    })
+  })
+
   it('retains status, Retry-After seconds, and provider request id as structured facts', async () => {
     const server = await mockServer([{
       kind: 'http-error',

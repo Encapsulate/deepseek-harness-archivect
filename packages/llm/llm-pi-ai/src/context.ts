@@ -27,6 +27,20 @@ function flattenText(message: RequestMessage): string {
     .join('')
 }
 
+/** Neutralize multimodal placeholder syntax that Venice rejects in plain text. */
+function sanitizeVeniceText(text: string): string {
+  return text
+    .replace(/<｜deepseek_image｜>/gu, '＜｜deepseek_image｜＞')
+    .replace(/<<image>>/giu, '＜＜image＞＞')
+    .replace(/<image>/giu, '＜image＞')
+    .replace(/\[image\]/giu, '［image］')
+}
+
+/** Convert plain text for a provider while preserving all other routes. */
+function providerText(provider: string, text: string): string {
+  return provider.toLowerCase() === 'venice' ? sanitizeVeniceText(text) : text
+}
+
 
 /** Recover the pi-ai toolResult message for one harness tool-role message. */
 function toolResultOf(
@@ -67,12 +81,13 @@ function userContent(
   blocks: readonly ContentBlock[],
   requestImages: ReadonlyMap<AttachmentId, RequestImageAttachment>,
   resolveImageAccess: ImageAttachmentAccessResolver,
+  transformText: (text: string) => string = value => value,
 ): string | (TextContent | ImageContent)[] {
   const content: (TextContent | ImageContent)[] = []
   for (const block of blocks) {
     switch (block.type) {
       case 'text':
-        if (block.text.length > 0) content.push({ type: 'text', text: block.text })
+        if (block.text.length > 0) content.push({ type: 'text', text: transformText(block.text) })
         break
       case 'image': {
         const version = requestImages.get(block.attachment.attachmentId) as RequestImageAttachment
@@ -192,11 +207,12 @@ function appendSystemOrAssistant(
   messages: PiMessage[],
   toolNames: Map<ToolCallId, string>,
   onReplayDegrade?: (reason: string) => void,
+  transformText: (text: string) => string = value => value,
 ): boolean {
   if (message.role === 'system') {
     // pi-ai has a single systemPrompt slot; a system message that did not
     // supply it folds into a user message to preserve order.
-    messages.push({ role: 'user', content: flattenText(message), timestamp: 0 })
+    messages.push({ role: 'user', content: transformText(flattenText(message)), timestamp: 0 })
     return true
   }
   if (message.role === 'assistant') {
@@ -211,18 +227,19 @@ function textOnlyContext(options: GenerateOptions, onReplayDegrade?: (reason: st
   const split = splitSystemPrompt(options)
   const toolNames = new Map<ToolCallId, string>()
   const messages: PiMessage[] = []
+  const transformText = (value: string): string => providerText(options.provider, value)
   for (const message of split.messages) {
     if (contentHasImage(message.content)) {
       throw new LlmError('pi-ai image conversion requires the durable attachment service', 'UNSUPPORTED_CONTENT')
     }
-    if (appendSystemOrAssistant(message, messages, toolNames, onReplayDegrade)) continue
+    if (appendSystemOrAssistant(message, messages, toolNames, onReplayDegrade, transformText)) continue
     if (message.role === 'tool') {
-      messages.push(toolResultOf(message, toolNames, flattenText(message)))
+      messages.push(toolResultOf(message, toolNames, transformText(flattenText(message))))
       continue
     }
-    messages.push({ role: 'user', content: flattenText(message), timestamp: 0 })
+    messages.push({ role: 'user', content: transformText(flattenText(message)), timestamp: 0 })
   }
-  return piContext(split.systemPrompt, options, messages)
+  return piContext(transformText(split.systemPrompt ?? '') || undefined, options, messages)
 }
 
 /** Inputs that bind deterministic request images to one current tool execution world. */
@@ -324,16 +341,17 @@ async function toPiContextWithImages(
   )
   const toolNames = new Map<ToolCallId, string>()
   const messages: PiMessage[] = []
+  const transformText = (value: string): string => providerText(options.provider, value)
 
   for (const message of exactMessages) {
-    if (appendSystemOrAssistant(message, messages, toolNames, onReplayDegrade)) continue
+    if (appendSystemOrAssistant(message, messages, toolNames, onReplayDegrade, transformText)) continue
     if (message.role === 'tool') {
-      messages.push(toolResultOf(message, toolNames, userContent(message.content, requestImages, resolveImageAccess)))
+      messages.push(toolResultOf(message, toolNames, userContent(message.content, requestImages, resolveImageAccess, transformText)))
       continue
     }
-    const content = userContent(message.content, requestImages, resolveImageAccess)
+    const content = userContent(message.content, requestImages, resolveImageAccess, transformText)
     messages.push({ role: 'user', content, timestamp: 0 })
   }
 
-  return piContext(split.systemPrompt, options, messages)
+  return piContext(transformText(split.systemPrompt ?? '') || undefined, options, messages)
 }

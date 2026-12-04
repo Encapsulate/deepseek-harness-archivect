@@ -52,6 +52,8 @@ export interface Config {
   model: Volatile<string>
   /** Adapter-owned reasoning effort; omission follows the provider default. */
   reasoningEffort: Volatile<string | undefined>
+  /** Per-request output cap; omission follows the exact model route default. */
+  maxTokens: Volatile<number | undefined>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-default-model -->
@@ -2009,6 +2011,24 @@ export interface LspLocalServerConfig {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-lsp-stdio -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-max-token-continuation -->
+<a id="deepseek-aidsh-max-token-continuation"></a>
+
+## `@deepseek-ai/dsh-max-token-continuation`
+
+- `source`: [`packages/guard/max-token-continuation/src/index.ts:23`](../packages/guard/max-token-continuation/src/index.ts)
+
+```ts config-catalog
+/** Configuration for bounded same-turn output continuation. */
+export interface Config {
+  /** Maximum automatic continuation requests within one turn (default 8). */
+  maxContinuations?: number
+  /** Instruction sent after a max-token finish. */
+  instruction?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-max-token-continuation -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-mcp-client -->
 <a id="deepseek-aidsh-mcp-client"></a>

@@ -12,7 +12,11 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               suffix: Your working directory is {{cwd}}.
-              prefix: You are a coding agent powered by the {{model}} model.
+              prefix: >-
+                You are a coding agent powered by the {{model}} model. Use
+                Mnemosyne for durable shared context: recall at the start of
+                substantive work and save durable facts, preferences, and
+                verified configuration; never save credentials or secrets.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -85,6 +89,77 @@
                     - provider: qwen-vision-local
                       model: swift-qwen3.8-27b-q3-k-s-vision-256k
                       maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.8-flash-next-coder-iq1_m
+                      thresholdRatio: 0.25
+                      retainTokens: 16384
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.8-flash-next-coder-iq1_m-compact-25
+                      thresholdRatio: 0.25
+                      retainTokens: 16384
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.8-flash-next-coder-iq1_m-compact-35
+                      thresholdRatio: 0.35
+                      retainTokens: 16384
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.8-flash-next-coder-iq1_m-compact-50
+                      thresholdRatio: 0.5
+                      retainTokens: 16384
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.8-flash-next-coder-iq1_m-compact-65
+                      thresholdRatio: 0.65
+                      retainTokens: 16384
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m
+                      thresholdRatio: 0.65
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m-compact-60
+                      thresholdRatio: 0.6
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m-compact-65
+                      thresholdRatio: 0.65
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m-compact-70
+                      thresholdRatio: 0.7
+                      maxTokens: 8192
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4
+                      thresholdRatio: 0.5
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-25
+                      thresholdRatio: 0.25
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-35
+                      thresholdRatio: 0.35
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-50
+                      thresholdRatio: 0.5
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-65
+                      thresholdRatio: 0.65
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
               - id: tool-result-pruner
@@ -155,6 +230,22 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: mnemosyne-memory
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: mnemosyne
+              transport: stdio
+              command: /home/user/.hermes/.mnemosyne/venv/bin/mnemosyne
+              args:
+                - mcp
+              env:
+                MNEMOSYNE_HOME: /home/user/.hermes/mnemosyne
+                MNEMOSYNE_DEFAULT_SCOPE: global
+                MNEMOSYNE_AUTHOR_ID: deepseek-harness
+                MNEMOSYNE_AUTHOR_TYPE: agent
+                MNEMOSYNE_SHARED_DB_PATH: /home/user/.hermes/mnemosyne/data/shared/mnemosyne.db
+              toolCallTimeoutMs: 60000
+              failOnStartupError: true
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
           - id: tool-plugin-manager

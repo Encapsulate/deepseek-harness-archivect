@@ -67,6 +67,20 @@
   border-right: 0.5px solid var(--dsw-alias-border-l3);
 }
 
+/* Narrow screens carry the rune field behind the rail at reduced opacity, and
+   the translucent sidebar tint is not enough separation for bare 20px icons:
+   the compact column goes opaque there. The divider goes with the column — at
+   zero width it survives as a stray hairline on the screen edge. */
+@media (max-width: 861px) {
+  .frame[data-sidebar-collapsed] > .sidebarCol {
+    background: var(--dsw-alias-bg-base);
+  }
+
+  .frame[data-mobile-sidebar-hidden] > .sidebarCol {
+    border-right: 0;
+  }
+}
+
 .centerCol {
   min-width: 0;
   display: flex;
@@ -209,11 +223,11 @@
    lights (centre y ≈ 24). Sits above column content, below frame overlays
    (20) and the fullscreen right panel (40). The box subtracts itself from any
    window drag row beneath (Electron app-regions are geometry, not stacking). */
-.leadingSeat {
-  position: absolute;
+.frame > .leadingSeat {
+  position: absolute !important;
   top: 11px;
   left: 88px;
-  z-index: 15;
+  z-index: 15 !important;
   display: flex;
   align-items: center;
   -webkit-app-region: no-drag;
@@ -225,25 +239,25 @@
    and the right column never had one. The right handle sits above the right
    panel (which states z-index 10) so it stays grabbable when the panel hangs
    over the centre. */
-.handle {
-  position: absolute;
+.frame > .handle {
+  position: absolute !important;
   top: 0;
   bottom: 0;
   width: 8px;
   margin-left: -4px;
   cursor: col-resize;
-  z-index: 11;
+  z-index: 11 !important;
   touch-action: none;
 }
 
 /* Rides the same curve as the tracks so the pill stays on the moving border
    during collapse/expand; instant at steady state (viewport-driven moves)
    and while dragging. */
-.frame[data-animating] .handle {
+.frame[data-animating] > .handle {
   transition: left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-dragging] .handle {
+.frame[data-dragging] > .handle {
   transition: none;
 }
 
@@ -256,7 +270,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .frame[data-animating] .handle {
+  .frame[data-animating] > .handle {
     transition: none;
   }
 }
@@ -274,24 +288,50 @@
   overflow: visible;
 }
 
-.overlayLayer {
+/* Phone widths: the expanded sidebar floats over the conversation instead of
+   claiming a grid track, which would leave the centre a few dozen pixels wide.
+   The scrim closes it on a tap outside; the sidebar's own toggle stays put.
+   The theme's `[data-app-frame] > :not(…)` rule pins every frame child to
+   position:relative/z-index 1 at the same specificity as a plain
+   `.frame[data-sidebar-overlay] .sidebarCol`, so both selectors carry the
+   element's own data attribute to outrank it. */
+.frame[data-sidebar-overlay] .sidebarCol[data-sidebar-column] {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 18;
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+.frame[data-sidebar-overlay] .sidebarScrim[data-sidebar-scrim] {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  z-index: 17;
+  background: rgb(0 0 0 / 0.35);
+}
+
+/* The seats below are absolutely positioned frame children. The theme's
+   decoration guard (`[data-app-frame] > :not(...)`, (0,3,0)) stamps
+   `position: relative; z-index: 1` on every frame child, so a lone class loses
+   and the seat drops back into the grid flow (the phone sidebar toggle landed
+   at the bottom of the document). Hence the important declarations. */
+.frame > .overlayLayer {
+  position: absolute !important;
+  inset: 0;
+  z-index: 20 !important;
   pointer-events: none;
 }
 
-.overlayLayer > * {
+.frame > .overlayLayer > * {
   pointer-events: auto;
 }
 
 /* A phone starts with the compact rail visible. This control can reclaim that
    width while staying in the same reachable corner to restore the rail. */
-.mobileSidebarToggle {
-  position: absolute;
+.frame > .mobileSidebarToggle {
+  position: absolute !important;
   top: max(8px, env(safe-area-inset-top));
   left: 64px;
-  z-index: 21;
+  z-index: 21 !important;
   display: grid;
   place-items: center;
   width: 44px;
@@ -306,11 +346,11 @@
   box-shadow: var(--dsw-elevation-panel);
 }
 
-.mobileSidebarToggle[data-hidden] {
+.frame > .mobileSidebarToggle[data-hidden] {
   left: max(8px, env(safe-area-inset-left));
 }
 
-.mobileSidebarToggle:focus-visible {
+.frame > .mobileSidebarToggle:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }

@@ -13,6 +13,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { observeReadiness } from './readiness.ts'
 import { VoicePreparation } from './PreparationCard.tsx'
 import { VoiceSetupPrompt } from './VoiceSetupPrompt.tsx'
+import { watchReplies } from './reply-speaker.ts'
+import { readPrefs } from './tts.ts'
 
 export const inject = ['remote', 'slots', 'locale', 'pluginNavigation']
 
@@ -22,6 +24,8 @@ function registerUi(ctx: Context): void {
   const readiness = observeReadiness(ctx)
   ctx.effect(() => readiness.dispose)
   ctx.effect(() => async () => { await Promise.all([...recordings].map(recording => recording.dispose())) })
+  // Spoken replies live for the page, not for one composer instance.
+  ctx.effect(() => watchReplies(() => readPrefs().live))
   const actions: VoiceInputInjected = {
     openSettings: () => { ctx.pluginNavigation.openBundle('@deepseek-ai/dsh-experimental-voice-input-bundle') },
     hooks: { speechReadiness: readiness.state },

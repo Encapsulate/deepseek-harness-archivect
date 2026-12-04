@@ -6,7 +6,9 @@
 
 import { memo, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  IconDatabaseOutlineRegular, IconGaugeOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
@@ -157,12 +159,15 @@ function TimePill({ stats, t, dialog }: {
       )}
     </span>
   )
+  const mobileLabel = tps === null
+    ? t('stats.dialog.title')
+    : t('stats.mobile.sessionRate', { rate: tps })
   // A window without one timed figure has no dialog rows to show, so the pill
   // stays a plain reading instead of a button opening an empty dialog.
   if (stats.llmMs <= 0 && stats.toolMs <= 0 && stats.ttftSteps <= 0 && stats.decodeMs <= 0) {
     return (
       <span className={css.anchor}>
-        <span className={css.pill}>
+        <span className={css.pill} data-mobile-label={mobileLabel}>
           <IconGaugeOutlineRegular />
           {label}
         </span>
@@ -177,6 +182,7 @@ function TimePill({ stats, t, dialog }: {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={tps === null ? counts : `${counts} · ${tps}`}
+        data-mobile-label={mobileLabel}
         onClick={() => { setOpen(!open) }}
       >
         <IconGaugeOutlineRegular />
@@ -251,6 +257,7 @@ function UsagePill({ usage, t, dialog }: {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={cacheHitText === null ? totalText : `${totalText} · ${cacheHitText}`}
+        data-mobile-label={t('stats.mobile.usageTotal', { total: totalText })}
         onClick={() => { setOpen(!open) }}
       >
         <IconDatabaseOutlineRegular />

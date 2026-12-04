@@ -19,11 +19,13 @@ import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
 import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import { SessionTitleInvalidError } from '@deepseek-ai/dsh-session-title'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
+import type {} from '@deepseek-ai/dsh-compaction'
 import {
   ApiSessionAgentController,
   ApiSessionCwdConflict,
@@ -41,6 +43,8 @@ import type {
   SessionCancelValue,
   SessionCreateRequest,
   SessionCreateValue,
+  SessionDeleteRequest,
+  SessionDeleteValue,
   SessionForkRequest,
   SessionForkValue,
   SessionPromptRequest,
@@ -153,12 +157,17 @@ export class SessionCommandController {
     return this.agents.serializeImageAdmission(agent, async () => {
       try {
         await this.requireModel(request)
+        if (request.maxTokens !== undefined
+          && (!Number.isSafeInteger(request.maxTokens) || request.maxTokens <= 0)) {
+          throw new TypeError('session model maxTokens must be a positive safe integer')
+        }
         const resolved = await this.ctx.llm.resolveCallConfig({
           provider: request.provider,
           model: request.model,
           ...(request.reasoningEffort === undefined
             ? {}
             : { reasoningEffort: ReasoningEffortId(request.reasoningEffort) }),
+          ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
         })
         const selected: AgentModelSelection = {
           provider: resolved.provider,
@@ -166,6 +175,17 @@ export class SessionCommandController {
           ...(resolved.reasoningEffort === undefined
             ? {}
             : { reasoningEffort: resolved.reasoningEffort }),
+          ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
+        }
+        const current = this.agents.selectionFor(agent).current
+        const changingModel = current.provider !== selected.provider || current.model !== selected.model
+        const compaction = this.ctx.get('compaction')
+        if (changingModel && compaction !== undefined) {
+          // Compact before installing the replacement route. Resolving model
+          // metadata above does not dispatch a completion or change residency,
+          // so the summarizer still uses the selected (normally warm) model;
+          // the next user prompt then sees the compacted surface on the new one.
+          await compaction.compactNow(agent, new AbortController().signal)
         }
         this.agents.selectForNextRequest(agent, selected)
         void this.ctx.agentDefaultModel.saveSelection(selected).catch((error: unknown) => {
@@ -209,6 +229,59 @@ export class SessionCommandController {
         {},
       )
     }
+  }
+
+  /**
+   * Permanently delete one Session: stop its owned work, drop every Workspace,
+   * archive, and pin reference, and remove its stored log. Unlike archiving,
+   * nothing is retained for restore.
+   * @param request - Session identity to delete.
+   * @returns whether a stored log existed and was removed.
+   */
+  async delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
+    const { sessionId } = request
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) {
+      throw new RemoteError(
+        'gateway/internal',
+        'deleting is unavailable: this deployment mounts no session-persistence service',
+        {},
+      )
+    }
+    const live = this.ctx.sessions.get(sessionId)
+    if (live === undefined) {
+      const stored = await persistence.stat(sessionId)
+      if (stored === undefined) {
+        throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
+      }
+    } else if (hasApiSessionSubagentOwner(this.ctx, live, this.ctx.agents.get(sessionId))) {
+      throw apiSessionSubagentOwnershipError(sessionId)
+    }
+
+    await this.agents.disposeAgent(sessionId)
+    if (this.ctx.sessions.get(sessionId) !== undefined) {
+      throw new RemoteError(
+        'session/active',
+        `session "${sessionId}" is still live after its Agent was released`,
+        { sessionId },
+      )
+    }
+
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry !== undefined) {
+      for (const workspace of registry.list()) {
+        if (workspace.sessionIds.includes(sessionId)) await workspace.detachSession(sessionId)
+      }
+      // Both are idempotent for an id that was never archived or pinned.
+      await registry.unarchiveSession(sessionId)
+      await registry.unpinSession(sessionId)
+    }
+
+    const deleted = await persistence.delete(sessionId)
+    // A cold Session never fired `session/disposed`; every connected client
+    // learns the row is gone from this emit alone.
+    this.ctx.emit('api-session/removed', sessionId)
+    return { deleted }
   }
 
   /**

@@ -5,9 +5,10 @@
  * menu; the browser raises the same request from a title double-click.
  */
 import { useRef, useState } from 'react'
-import { Button, IconEditOutlineRegular, MenuItemButton, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconEditOutlineRegular, MenuItemButton, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   RenameSessionInjected, SessionMenuItemProps, SessionRenameDialogInjected, SessionRenameDialogProps, SessionRenameTarget,
+  SessionRowActionProps,
 } from '../contract/slots.ts'
 import css from '../rows/WorkspaceBrowser.module.css'
 
@@ -32,6 +33,29 @@ export function RenameSessionMenuItem({
     >
       {t('rename')}
     </MenuItemButton>
+  )
+}
+
+/**
+ * Direct hover button (order 100): the same request as the menu row, so the
+ * common verb is one click instead of two.
+ * @param props - owner share and the rename share.
+ * @returns the pencil button.
+ */
+export function RenameSessionRowButton({
+  sessionId, displayTitle, requestSessionRename, t,
+}: SessionRowActionProps<RenameSessionInjected>) {
+  return (
+    <Tooltip label={t('rename')} side="bottom" align="end" delayMs={500}>
+      <button
+        type="button"
+        className={css.iconButton}
+        aria-label={t('rename')}
+        onClick={() => { requestSessionRename(sessionId, displayTitle) }}
+      >
+        <IconEditOutlineRegular size={14} />
+      </button>
+    </Tooltip>
   )
 }
 

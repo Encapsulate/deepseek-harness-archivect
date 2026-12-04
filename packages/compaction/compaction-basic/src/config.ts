@@ -122,19 +122,30 @@ export function resolveTargetPolicy(
   const override = config.modelPolicies.find(policy => (
     policy.provider === target.provider && policy.model === target.model
   ))
+  const virtual = target.model.match(/^(.*)-ctx-\d+-compact-(25|35|50|65)$/)
+  const selectedOverride: Readonly<ModelCompactPolicyConfig> | undefined = override ?? (virtual === null
+    ? undefined
+    : {
+        provider: target.provider,
+        model: target.model,
+        thresholdRatio: Number(virtual[2]) / 100,
+        retainRatio: 0.1,
+        summarizationProvider: target.provider,
+        summarizationModel: virtual[1]!,
+      })
   const inheritedRetention: ResolvedRetention = config.retainTokens === undefined
     ? { retainRatio: config.retainRatio }
     : { retainTokens: config.retainTokens }
   return deepFreeze({
     target: { provider: target.provider, model: target.model },
-    thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
-    headroomTokens: override?.headroomTokens ?? config.headroomTokens,
-    ...resolveRetention(override ?? {}, inheritedRetention),
-    summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
-    summarizationModel: override?.summarizationModel ?? config.summarizationModel,
-    maxTokens: override?.maxTokens ?? config.maxTokens,
-    compactionRetries: override?.compactionRetries ?? config.compactionRetries,
-    maxOverflowRetries: override?.maxOverflowRetries ?? config.maxOverflowRetries,
+    thresholdRatio: selectedOverride?.thresholdRatio ?? config.thresholdRatio,
+    headroomTokens: selectedOverride?.headroomTokens ?? config.headroomTokens,
+    ...resolveRetention(selectedOverride ?? {}, inheritedRetention),
+    summarizationProvider: selectedOverride?.summarizationProvider ?? config.summarizationProvider,
+    summarizationModel: selectedOverride?.summarizationModel ?? config.summarizationModel,
+    maxTokens: selectedOverride?.maxTokens ?? config.maxTokens,
+    compactionRetries: selectedOverride?.compactionRetries ?? config.compactionRetries,
+    maxOverflowRetries: selectedOverride?.maxOverflowRetries ?? config.maxOverflowRetries,
   })
 }
 

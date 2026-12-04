@@ -4,6 +4,7 @@
 
 .root {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
   min-width: 0;
@@ -16,7 +17,8 @@
 /* Dialog anchor: shrink-wraps its pill so the panel clamp measures the pill. */
 .anchor {
   display: inline-flex;
-  min-width: 0;
+  flex: none;
+  max-width: 100%;
 }
 
 .pill {
@@ -64,4 +66,34 @@ button.pill[aria-expanded='true'] {
 .sep {
   color: var(--dsw-alias-separator-primary);
   margin: 0 6px;
+}
+
+@media (max-width: 700px) {
+  .root {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .anchor,
+  .pill {
+    width: 100%;
+  }
+
+  .pill {
+    justify-content: center;
+    padding-inline: 6px;
+  }
+
+  .label {
+    display: none;
+  }
+
+  .pill::after {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    content: attr(data-mobile-label);
+  }
 }

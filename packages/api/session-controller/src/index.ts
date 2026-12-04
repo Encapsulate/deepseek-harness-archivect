@@ -38,6 +38,8 @@ import type {
   SessionControlFrame,
   SessionCreateRequest,
   SessionCreateValue,
+  SessionDeleteRequest,
+  SessionDeleteValue,
   SessionFollowFrame,
   SessionFollowRequest,
   SessionForkRequest,
@@ -191,6 +193,9 @@ export class SessionController extends TypertRemoteService {
           event.data.header.config.provider,
           event.data.header.config.model,
           event.data.header.config.reasoningEffort,
+          event.data.header.adapterDefaults?.maxTokens === true
+            ? undefined
+            : event.data.header.config.maxTokens,
         )
       }
       if (event.type !== 'user/message' || event.data.source.kind !== 'user') return
@@ -402,6 +407,17 @@ export class SessionController extends TypertRemoteService {
   @Remote('rename')
   rename(request: SessionRenameRequest): Promise<SessionRenameValue> {
     return this.commands.rename(request)
+  }
+
+  /**
+   * Permanently delete one Session, its stored log, and every Workspace,
+   * archive, and pin reference. Owned running work is stopped first.
+   * @param request - Session identity to delete.
+   * @returns whether a stored log existed and was removed.
+   */
+  @Remote('delete')
+  delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
+    return this.commands.delete(request)
   }
 
   /**

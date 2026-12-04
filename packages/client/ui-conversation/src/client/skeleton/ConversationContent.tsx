@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import clsx from 'clsx'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
+import { IconChevronUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ConversationContentProps, ConversationViewsProps, InputZone } from '../contract/slots.ts'
 import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
 import css from './ConversationRoot.module.css'
+
+
 
 function ConversationSessionView({ renderSlot }: ConversationViewsProps) {
   return renderSlot('conversation.session', {})
@@ -72,6 +76,20 @@ export function ConversationContent(props: ConversationContentProps) {
   const pendingWorkspace = workspaces.items.find(
     workspace => workspace.workspaceId === pendingWorkspaceId,
   )
+
+  // Whole-composer minimize: one switch owns the card, the dock cards, the
+  // stats pills, and the context meter, so the transcript can take the full
+  // viewport. Deliberately per-conversation-view rather than persisted: a
+  // switched Session and a pending interaction both re-expand it, because the
+  // answer lives in the composer chain.
+  const [composerMinimized, setComposerMinimized] = useState(false)
+  const minimizable = !hero && sessionId !== undefined
+  const toggleComposerMinimized = useCallback(() => {
+    setComposerMinimized(value => !value)
+  }, [])
+  useEffect(() => {
+    setComposerMinimized(false)
+  }, [sessionId, pendingInteraction])
 
   // Clear the pending pick once the session lands in it, or when the picked
   // workspace disappears from a ready list (deleted from the sidebar).
@@ -145,6 +163,9 @@ export function ConversationContent(props: ConversationContentProps) {
   const blocked = !inert && composerBlock !== undefined
   const inputBar = renderSlot('conversation.composer.bar', {
     variant: hero ? 'hero' : 'composer',
+    ...(minimizable
+      ? { composerMinimized, onToggleComposerMinimized: toggleComposerMinimized }
+      : {}),
     ...(inert
       ? {
         disabled: true,
@@ -180,10 +201,25 @@ export function ConversationContent(props: ConversationContentProps) {
   // on the fallback alone would leave a business-owned takeover at the content
   // end off-screen when the user is not pinned to the floor.
   const composerSeat = (
-    <div ref={seatResizeRef} className={css.composerSeat} data-composer-seat="" data-conversation-region="composer">
+    <div
+      ref={seatResizeRef}
+      className={clsx(css.composerSeat, minimizable && composerMinimized && css.composerSeatHidden)}
+      data-composer-seat=""
+      data-conversation-region="composer"
+    >
       {composer}
     </div>
   )
+
+  // Restore must land the caret in the draft inside the click's own task:
+  // Android only raises the soft keyboard for a focus() that still holds the
+  // tap's user activation, and the editor does not exist until the seat is
+  // rendered. flushSync paints it first, then the DOM focus (preventScroll)
+  // hands the keyboard to the editor without moving the transcript.
+  const restoreComposer = useCallback(() => {
+    flushSync(() => { setComposerMinimized(false) })
+    body?.querySelector<HTMLElement>('[data-composer-input]')?.focus({ preventScroll: true })
+  }, [body])
 
   return (
     <div
@@ -198,6 +234,19 @@ export function ConversationContent(props: ConversationContentProps) {
         {sessionId === undefined ? null : <Views />}
         {composerSeat}
       </div>
+      {minimizable && composerMinimized && (
+        <button
+          type="button"
+          className={css.composerRestore}
+          data-composer-restore=""
+          aria-label={t('composer.restore')}
+          aria-expanded={false}
+          onClick={restoreComposer}
+        >
+          <IconChevronUpOutlineRegular />
+          <span>{t('composer.restore')}</span>
+        </button>
+      )}
       <WidthControls container={body} phase={phase} />
     </div>
   )

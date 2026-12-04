@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -7,7 +7,9 @@ import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ComponentProps } from 'react'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
-import { ModelSelect } from '../src/client/ModelSelect.tsx'
+import { LOCAL_RUNTIME_PROFILES, ModelSelect } from '../src/client/ModelSelect.tsx'
+import { modelCard } from '../src/client/model-cards.ts'
+import { isFavorite, setFavorites } from '../src/client/favorites.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 
@@ -77,6 +79,24 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('ModelSelect reasoning effort', () => {
+  it('offers manual compaction from the root menu', async () => {
+    const compact = vi.fn().mockResolvedValue('Compacted history.')
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={createSnapshotStore(state())}
+      load={vi.fn()}
+      compact={compact}
+      select={vi.fn()}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /选择模型，当前/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /强制压缩/ }))
+    await waitFor(() => { expect(compact).toHaveBeenCalledOnce() })
+    expect(screen.queryByRole('menu', { name: zh['menu.aria'] })).toBeNull()
+  })
+
   it('renders effort names without descriptions and submits the effort as part of the session selection', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state())
     const select = vi.fn(async (selection: ModelSelection) => {
@@ -362,6 +382,204 @@ describe('ModelSelect reasoning effort', () => {
   })
 })
 
+describe('ModelSelect local runtime settings', () => {
+  const cyberModels: ModelDirectoryState['groups'][number]['models'] = [
+    { id: 'cyber-27b-16k-f16', name: 'Cyber 16K F16', contextWindow: 16_384, maxTokens: 8192, reasoning },
+    { id: 'cyber-27b', name: 'Cyber 64K Q8', contextWindow: 65_536, maxTokens: 32768, reasoning },
+    { id: 'cyber-27b-64k-f16', name: 'Cyber 64K F16', contextWindow: 65_536, maxTokens: 32768, reasoning },
+    { id: 'cyber-27b-128k-q8', name: 'Cyber 128K Q8', contextWindow: 131_072, maxTokens: 32768, reasoning },
+    { id: 'cyber-27b-256k-q4', name: 'Cyber 256K Q4', contextWindow: 262_144, maxTokens: 32768, reasoning },
+  ]
+
+  function mountCyber() {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'ollama-local', model: 'cyber-27b', reasoningEffort: 'high' },
+      groups: [{ id: 'ollama-local', name: 'Local Ollama', models: cyberModels }],
+    }))
+    const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+    return { select }
+  }
+
+  it('collapses Cyber runtime aliases into one model and changes context from Settings', async () => {
+    const { select } = mountCyber()
+    const trigger = screen.getByRole('button', { name: /Qwen 3.8 Cyber/ })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Qwen 3.8 Cyber'])
+
+    fireEvent.keyDown(trigger, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getByText('上下文大小')).toBeTruthy()
+    expect(screen.getByText('KV 缓存')).toBeTruthy()
+    expect(screen.getByText('MTP2')).toBeTruthy()
+    fireEvent.change(screen.getByRole('slider', { name: 'Context size' }), { target: { value: '2' } })
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'ollama-local', model: 'cyber-27b-128k-q8', reasoningEffort: 'high',
+      })
+    })
+  })
+
+  it('keeps Venice context and compaction choices independent', async () => {
+    const models: ModelDirectoryState['groups'][number]['models'] = [
+      { id: 'deepseek-v4-1-flash-uncensored', name: 'DeepSeek V4.1', contextWindow: 1_000_000, maxTokens: 131_072, reasoning },
+      { id: 'deepseek-v4-1-flash-uncensored-ctx-262144-compact-35', name: 'DeepSeek V4.1 256K 35%', contextWindow: 262_144, maxTokens: 131_072, reasoning },
+      { id: 'deepseek-v4-1-flash-uncensored-ctx-262144-compact-50', name: 'DeepSeek V4.1 256K 50%', contextWindow: 262_144, maxTokens: 131_072, reasoning },
+      { id: 'deepseek-v4-1-flash-uncensored-ctx-1000000-compact-35', name: 'DeepSeek V4.1 1M 35%', contextWindow: 1_000_000, maxTokens: 131_072, reasoning },
+      { id: 'deepseek-v4-1-flash-uncensored-ctx-1000000-compact-50', name: 'DeepSeek V4.1 1M 50%', contextWindow: 1_000_000, maxTokens: 131_072, reasoning },
+    ]
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'venice', model: 'deepseek-v4-1-flash-uncensored', reasoningEffort: 'high' },
+      groups: [{ id: 'venice', name: 'Venice AI', models }],
+    }))
+    const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek V4.1 Flash Uncensored/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getAllByRole('slider')).toHaveLength(2)
+    fireEvent.change(screen.getByRole('slider', { name: 'Context size' }), { target: { value: '0' } })
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'venice', model: 'deepseek-v4-1-flash-uncensored-ctx-262144-compact-50', reasoningEffort: 'high',
+      })
+    })
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek V4.1 Flash Uncensored/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    fireEvent.change(screen.getByRole('slider', { name: 'Context compaction threshold' }), { target: { value: '1' } })
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'venice', model: 'deepseek-v4-1-flash-uncensored-ctx-1000000-compact-35', reasoningEffort: 'high',
+      })
+    })
+  })
+
+  it('offers only compatible KV-cache choices for the selected context', async () => {
+    const { select } = mountCyber()
+    fireEvent.click(screen.getByRole('button', { name: /Qwen 3.8 Cyber/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getByRole('menuitemradio', { name: 'Q8' }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'F16' }))
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'ollama-local', model: 'cyber-27b-64k-f16', reasoningEffort: 'high',
+      })
+    })
+  })
+
+  it('changes the per-request output cap without changing the runtime profile', async () => {
+    const { select } = mountCyber()
+    fireEvent.click(screen.getByRole('button', { name: /Qwen 3.8 Cyber/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getByRole('menuitemradio', { name: '32K' }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '16K' }))
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'ollama-local', model: 'cyber-27b', reasoningEffort: 'high', maxTokens: 16_384,
+      })
+    })
+  })
+
+  it('shows honest fixed engine settings and the corrected 8K cap for ordinary Ollama models', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'ollama-local', model: 'qwen3.8-27b-uncensored:q5-k-p' },
+      groups: [{ id: 'ollama-local', name: 'Local Ollama', models: [{
+        id: 'qwen3.8-27b-uncensored:q5-k-p', name: 'Qwen 3.8 27B Uncensored',
+        contextWindow: 16_084, maxTokens: 8_192, reasoning,
+      }] }],
+    }))
+    const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Qwen 3.8 27B Uncensored/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getByText('16,084 · 此配置固定')).toBeTruthy()
+    expect(screen.getByText('F16 · 由引擎固定')).toBeTruthy()
+    expect(screen.getByRole('menuitemradio', { name: '8K' }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '4K' }))
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'ollama-local', model: 'qwen3.8-27b-uncensored:q5-k-p', reasoningEffort: 'high', maxTokens: 4_096,
+      })
+    })
+  })
+
+  it('routes a 32K Huihui output selection through the selected NInfer provider', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'ninfer-v100', model: 'qwen3.8-27b-nvfp4', reasoningEffort: 'xhigh' },
+      groups: [{ id: 'ninfer-v100', name: 'NInfer V100', models: [{
+        id: 'qwen3.8-27b-nvfp4', name: 'Huihui Qwen 3.8 27B Abliterated NVFP4',
+        contextWindow: 262_144, maxTokens: 32_768, reasoning,
+      }] }],
+    }))
+    const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Huihui Qwen 3.8/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getByRole('menuitemradio', { name: '32K' }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '16K' }))
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'ninfer-v100', model: 'qwen3.8-27b-nvfp4', reasoningEffort: 'xhigh', maxTokens: 16_384,
+      })
+    })
+  })
+
+  it('keeps output selection on the chosen Colibri provider without touching another route', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'colibri-v100-v4', model: 'deepseek-v4-flash' },
+      groups: [{ id: 'colibri-v100-v4', name: 'Colibri V100', models: [{
+        id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash',
+        contextWindow: 8_192, maxTokens: 4_096,
+      }] }],
+    }))
+    const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek V4 Flash/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '2K' }))
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'colibri-v100-v4', model: 'deepseek-v4-flash', maxTokens: 2_048,
+      })
+    })
+  })
+
+  it('collapses real Swift vision aliases and switches their deployed context profile', async () => {
+    const models: ModelDirectoryState['groups'][number]['models'] = [
+      { id: 'swift-qwen3.8-27b-q3-k-s-vision-8k', name: 'Swift Vision 8K', contextWindow: 8_192, maxTokens: 4_096, reasoning },
+      { id: 'swift-qwen3.8-27b-q3-k-s-vision-16k', name: 'Swift Vision 16K', contextWindow: 16_384, maxTokens: 8_192, reasoning },
+      { id: 'swift-qwen3.8-27b-q3-k-s-vision-32k', name: 'Swift Vision 32K', contextWindow: 32_768, maxTokens: 16_384, reasoning },
+      { id: 'swift-qwen3.8-27b-q3-k-s-vision-64k', name: 'Swift Vision 64K', contextWindow: 65_536, maxTokens: 32_768, reasoning },
+      { id: 'swift-qwen3.8-27b-q3-k-s-vision-256k', name: 'Swift Vision 256K', contextWindow: 262_144, maxTokens: 32_768, reasoning },
+    ]
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'qwen-vision-local', model: 'swift-qwen3.8-27b-q3-k-s-vision-256k', reasoningEffort: 'high' },
+      groups: [{ id: 'qwen-vision-local', name: 'Local Qwen Vision', models }],
+    }))
+    const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+    const trigger = screen.getByRole('button', { name: /Swift Qwen 3.8 27B Q3_K_S — Vision/ })
+
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Swift Qwen 3.8 27B Q3_K_S — Vision'])
+    fireEvent.keyDown(trigger, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('menuitem', { name: /运行时设置/ }))
+    expect(screen.getByText('Q4 · 由引擎固定')).toBeTruthy()
+    expect(screen.getByText('MTP2')).toBeTruthy()
+    fireEvent.change(screen.getByRole('slider', { name: 'Context size' }), { target: { value: '2' } })
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'qwen-vision-local', model: 'swift-qwen3.8-27b-q3-k-s-vision-32k', reasoningEffort: 'high',
+      })
+    })
+  })
+})
+
 describe('ModelSelect keyboard walk', () => {
   function mountOpen() {
     const select = vi.fn().mockResolvedValue({ ok: true, value: undefined })
@@ -417,6 +635,7 @@ describe('ModelSelect keyboard walk', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
     const rows = screen.getAllByRole('menuitemradio')
     fireEvent.keyDown(rows[1]!, { key: 'ArrowDown' }) // High → Max
+    console.log('TAB DEBUG active=', document.activeElement?.textContent, 'isRows2=', document.activeElement === rows[2], 'role=', document.activeElement?.getAttribute('role'))
     expect(fireEvent.keyDown(rows[2]!, { key: 'Tab' })).toBe(false)
     expect(select).toHaveBeenCalledWith({
       provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'max',
@@ -457,9 +676,9 @@ describe('ModelSelect keyboard walk', () => {
 
   it('a backward step from outside the list enters at the last row, and a closed menu leaves Tab native', () => {
     mountOpen()
-    const [modelRow, effortRow] = screen.getAllByRole('menuitem')
+    const [modelRow, , settingsRow] = screen.getAllByRole('menuitem')
     expect(fireEvent.keyDown(modelRow!, { key: 'ArrowUp' })).toBe(false)
-    expect(document.activeElement).toBe(effortRow)
+    expect(document.activeElement).toBe(settingsRow)
     const trigger = screen.getByRole('button', { name: /选择模型/ })
     fireEvent.keyDown(trigger, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
@@ -502,7 +721,7 @@ describe('ModelSelect keyboard walk', () => {
     expect(fireEvent.mouseDown(retry)).toBe(false)
     fireEvent.click(retry)
     expect(load).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('group', { name: '模型与推理等级' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: '模型、推理等级与运行时设置' })).toBeTruthy()
     retry.focus()
     // A control that is not a row keeps the browser's traversal.
     expect(fireEvent.keyDown(retry, { key: 'Tab' })).toBe(true)
@@ -659,7 +878,7 @@ describe('ModelSelect catalog size', () => {
     expect(fireEvent.keyDown(rows[2]!, { key: 'Tab' })).toBe(false)
     expect(select).toHaveBeenCalledWith({ provider: 'deepseek-official', model: 'model-3' })
     await waitFor(() => { expect(document.activeElement).toBe(trigger) })
-    expect(screen.queryByRole('group', { name: '模型与推理等级' })).toBeNull()
+    expect(screen.queryByRole('group', { name: '模型、推理等级与运行时设置' })).toBeNull()
     expect(trigger.hasAttribute('data-selection-focus')).toBe(true)
   })
 
@@ -675,7 +894,7 @@ describe('ModelSelect catalog size', () => {
     expect(row.hasAttribute('data-highlighted')).toBe(true)
     expect(fireEvent.keyDown(row, { key: 'Tab' })).toBe(false)
     expect(select).toHaveBeenCalledWith({ provider: 'deepseek-official', model: 'model-3' })
-    await waitFor(() => { expect(screen.queryByRole('group', { name: '模型与推理等级' })).toBeNull() })
+    await waitFor(() => { expect(screen.queryByRole('group', { name: '模型、推理等级与运行时设置' })).toBeNull() })
   })
 
   it.each(['Escape', 'Tab'])('leaves a small model pane with %s and returns to its root cell', (key) => {
@@ -705,7 +924,7 @@ describe('ModelSelect search', () => {
     expect(document.activeElement).toBe(search)
     fireEvent.change(search, { target: { value: 'zzzz' } })
     fireEvent.keyDown(search, { key: 'Escape' })
-    expect(screen.queryByRole('group', { name: '模型与推理等级' })).toBeNull()
+    expect(screen.queryByRole('group', { name: '模型、推理等级与运行时设置' })).toBeNull()
     fireEvent.click(trigger)
     expect(screen.getByRole('searchbox').getAttribute('value')).toBe('')
     expect(document.activeElement).toBe(screen.getByRole('searchbox'))
@@ -796,7 +1015,7 @@ describe('ModelSelect search', () => {
     expect(document.activeElement).toBe(search)
     fireEvent.keyDown(search, { key })
     expect(select).toHaveBeenCalledWith({ provider: 'other', model: 'gamma' })
-    await waitFor(() => { expect(screen.queryByRole('group', { name: '模型与推理等级' })).toBeNull() })
+    await waitFor(() => { expect(screen.queryByRole('group', { name: '模型、推理等级与运行时设置' })).toBeNull() })
     const trigger = screen.getByRole('button', { name: /选择模型/ })
     await waitFor(() => { expect(document.activeElement).toBe(trigger) })
     expect(trigger.hasAttribute('data-selection-focus')).toBe(true)
@@ -866,7 +1085,7 @@ it('shows the unselected model control with the inherited effort', async () => {
   const row = screen.getByRole('menuitemradio', { name: 'DeepSeek-V4-Flash' })
   expect(document.activeElement).toBe(row)
   fireEvent.keyDown(row, { key: 'Escape' })
-  expect(screen.queryByRole('group', { name: '模型与推理等级' })).toBeNull()
+  expect(screen.queryByRole('group', { name: '模型、推理等级与运行时设置' })).toBeNull()
   fireEvent.click(trigger)
   expect(screen.queryByRole('searchbox')).toBeNull()
   expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'DeepSeek-V4-Flash' }))
@@ -881,9 +1100,10 @@ it('places account and official models before third-party models', async () => {
   render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
   fireEvent.click(screen.getByRole('button', { name: '请选择模型' }))
   const names = screen.getAllByRole('menuitemradio').map(row => row.textContent)
+  // Fixture names repeat their ids, so the humanized id is what a row shows.
   expect(names).toEqual([
-    'deepseek-account-1', 'deepseek-account-2', 'deepseek-official-1', 'deepseek-official-2',
-    'custom-1', 'custom-2', 'another-1', 'another-2',
+    'Deepseek Account 1', 'Deepseek Account 2', 'Deepseek Official 1', 'Deepseek Official 2',
+    'Custom 1', 'Custom 2', 'Another 1', 'Another 2',
   ])
   expect(groups.map(group => group.id)).toEqual(['custom', 'deepseek-official', 'deepseek-account', 'another'])
   await expect(`${names.join('\n')}\n`).toMatchFileSnapshot('./expected/account-first.txt')
@@ -916,4 +1136,139 @@ it('restores the account model name after login without changing the saved route
   act(() => { directory.update((snapshot) => { snapshot.groups = groups; snapshot.routable = true }) })
   expect(screen.getByRole('button', { name: /选择模型，当前/ }).textContent).toBe('DeepSeek FlashHigh')
   expect(directory.getSnapshot().current).toEqual(selected)
+})
+
+describe('ModelSelect favorites and model cards', () => {
+  const swift = 'swift-1.5-iq3_s-abliterated'
+  const localGroups = () => [{
+    id: 'ollama-local',
+    name: 'Ollama',
+    models: [
+      { id: swift, name: 'Swift 1.5 Qwen3.8 Flash Next IQ3_S GSQ-RCO abliterated (Strata)' },
+      { id: 'cyber-27b', name: 'Qwen 3.8 Cyber' },
+    ],
+  }]
+
+  function openRows(current: ModelDirectoryState['current'] = null) {
+    const directory = createSnapshotStore(state({ current, groups: localGroups() }))
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: current === null ? '请选择模型' : /选择模型，当前/ }))
+    if (current !== null) fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    return directory
+  }
+
+  beforeEach(() => { setFavorites([]) })
+  afterEach(() => { cleanup() })
+
+  it('stars a seeded favorite on its row and the trigger', () => {
+    setFavorites(['ollama-local/swift15-strata'])
+    openRows({ provider: 'ollama-local', model: swift })
+    const row = screen.getByRole('menuitemradio', { name: /abliterated/ })
+    expect(row.getAttribute('data-starred')).toBe('')
+    expect(row.querySelector('[title="已收藏"]')).not.toBeNull()
+    expect(screen.getByRole('menuitemradio', { name: /Cyber/ }).getAttribute('data-starred')).toBeNull()
+  })
+
+  it('toggles the star from the row context menu', () => {
+    openRows()
+    const row = screen.getByRole('menuitemradio', { name: /abliterated/ })
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('menuitem', { name: /加入收藏/ }))
+    expect(isFavorite('ollama-local/swift15-strata')).toBe(true)
+    expect(screen.getByRole('menuitemradio', { name: /abliterated/ }).getAttribute('data-starred')).toBe('')
+
+    fireEvent.contextMenu(screen.getByRole('menuitemradio', { name: /abliterated/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /取消收藏/ }))
+    expect(isFavorite('ollama-local/swift15-strata')).toBe(false)
+  })
+
+  it('opens the hash-verified model card for a mapped row', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    openRows()
+    fireEvent.contextMenu(screen.getByRole('menuitemradio', { name: /abliterated/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /查看模型卡/ }))
+    expect(open).toHaveBeenCalledWith(
+      'https://huggingface.co/SC117/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF',
+      '_blank',
+      'noopener,noreferrer',
+    )
+    open.mockRestore()
+  })
+
+  it('opens the menu from the trigger while the list is closed', () => {
+    const directory = createSnapshotStore(state({
+      current: { provider: 'ollama-local', model: swift }, groups: localGroups(),
+    }))
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
+    const trigger = screen.getByRole('button', { name: /选择模型，当前/ })
+    const event = createEvent.contextMenu(trigger)
+    fireEvent(trigger, event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('menuitem', { name: /加入收藏/ })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /查看模型卡/ })).toBeTruthy()
+  })
+
+  it('floats a favorite into a leading section and out of its provider group', () => {
+    setFavorites(['ollama-local/swift15-strata'])
+    openRows()
+    const favorites = screen.getByRole('group', { name: '收藏' })
+    const provider = screen.getByRole('group', { name: 'Ollama' })
+    // The favorites section leads the list.
+    expect(favorites.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(favorites).getByRole('menuitemradio', { name: /abliterated/ })).toBeTruthy()
+    expect(within(provider).queryByRole('menuitemradio', { name: /abliterated/ })).toBeNull()
+  })
+
+  it('returns a model to its provider group when unstarred', () => {
+    setFavorites(['ollama-local/swift15-strata'])
+    openRows()
+    fireEvent.contextMenu(screen.getByRole('menuitemradio', { name: /abliterated/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /取消收藏/ }))
+    expect(screen.queryByRole('group', { name: '收藏' })).toBeNull()
+    expect(within(screen.getByRole('group', { name: 'Ollama' }))
+      .getByRole('menuitemradio', { name: /abliterated/ })).toBeTruthy()
+  })
+
+  it.each([
+    ['ollama-local', 'swift-1.5-iq3_s-abliterated', 'Swift 1.5 Flash Next IQ3_S', 'SC117/'],
+    ['ollama-local', 'hf.co/ukisai/Swift-1.5-Qwen3.8-27B-GGUF:q5_k_m', 'Swift Qwen 3.8 27B Q5_K_M', 'ukisai/'],
+    ['ollama-local', 'swift-qwen3.8-27b:q3ks-hermes', 'Swift Qwen 3.8 27B Q3_K_S', 'ukisai/'],
+    ['qwen-vision-local', 'swift-qwen3.8-27b-q3-k-s-vision-256k', 'Swift Qwen 3.8 27B Q3_K_S — Vision', 'ukisai/'],
+  ])('offers a card for the %s/%s swift row', (provider, id, name, repoPrefix) => {
+    const groups = [{ id: provider, name: provider, models: [{ id, name }] }]
+    const directory = createSnapshotStore(state({ current: null, groups }))
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: '请选择模型' }))
+    fireEvent.contextMenu(screen.getByRole('menuitemradio', { name: new RegExp(name.split(' ')[0] ?? '') }))
+    const card = screen.getByRole('menuitem', { name: /查看模型卡/ }) as HTMLButtonElement
+    expect(card.disabled).toBe(false)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    fireEvent.click(card)
+    expect(String(open.mock.calls[0]?.[0])).toContain(repoPrefix)
+    open.mockRestore()
+  })
+
+  it('maps a HuggingFace card for every local model family', () => {
+    // Only Venice's own role-play deployment has no Hub counterpart at all.
+    const missing = Object.entries(LOCAL_RUNTIME_PROFILES)
+      .filter(([key]) => !key.startsWith('venice/venice-uncensored-role-play'))
+      .filter(([key, profile]) => {
+        const slash = key.indexOf('/')
+        return modelCard(key.slice(0, slash), key.slice(slash + 1), profile.family) === undefined
+      })
+      .map(([key]) => key)
+    expect(missing).toEqual([])
+  })
+
+  it('disables the card action for a hosted row with no Hub repository', () => {
+    const groups = [{
+      id: 'venice', name: 'Venice', models: [{ id: 'venice-uncensored-role-play', name: 'Venice Role Play Uncensored' }],
+    }]
+    const directory = createSnapshotStore(state({ current: null, groups }))
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: '请选择模型' }))
+    fireEvent.contextMenu(screen.getByRole('menuitemradio', { name: /Venice/ }))
+    const card = screen.getByRole('menuitem', { name: /由 Venice 托管/ }) as HTMLButtonElement
+    expect(card.disabled).toBe(true)
+  })
 })

@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {
-  Agent, AgentOptions, AgentSetup, ModelSelection as AgentModelSelection, ModelSelectionRef,
+  Agent, AgentHandle, AgentOptions, AgentSetup, ModelSelection as AgentModelSelection, ModelSelectionRef,
 } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -67,7 +67,7 @@ export type ApiSessionAgentResult =
 
 type InstalledSelection = ModelSelectionRef & {
   current: AgentModelSelection
-  consume(provider: string, model: string, reasoningEffort: string | undefined): boolean
+  consume(provider: string, model: string, reasoningEffort: string | undefined, maxTokens: number | undefined): boolean
 }
 
 /**
@@ -140,6 +140,12 @@ export async function inspectApiSession(
 export class ApiSessionAgentController {
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
   private readonly creations = new Map<SessionId, Promise<Agent>>()
+  /**
+   * Teardown capabilities for Agents this controller created or resumed. The
+   * registry hands the disposer only to the creator, so deletion keeps it here;
+   * an entry whose live Agent was replaced is ignored on use.
+   */
+  private readonly handles = new Map<SessionId, AgentHandle>()
   private readonly selections = new WeakMap<Agent, InstalledSelection>()
   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
 
@@ -303,18 +309,23 @@ export class ApiSessionAgentController {
           // An effort the adapter defaulted is not a conversation choice: restoring
           // it as one would make an unchanged default read as a request change.
           ...(logged.reasoningEffort === undefined
-            || loggedHeader.adapterDefaults?.reasoningEffort === true
+          || loggedHeader.adapterDefaults?.reasoningEffort === true
             ? {}
             : { reasoningEffort: logged.reasoningEffort }),
+          ...(logged.maxTokens === undefined
+          || loggedHeader.adapterDefaults?.maxTokens === true
+            ? {}
+            : { maxTokens: logged.maxTokens }),
         }
       },
       set current(next: AgentModelSelection) {
         picked = next
       },
-      consume(provider: string, model: string, reasoningEffort: string | undefined): boolean {
+      consume(provider: string, model: string, reasoningEffort: string | undefined, maxTokens: number | undefined): boolean {
         if (picked?.provider !== provider
           || picked.model !== model
-          || picked.reasoningEffort !== reasoningEffort) return false
+          || picked.reasoningEffort !== reasoningEffort
+          || picked.maxTokens !== maxTokens) return false
         picked = undefined
         return true
       },
@@ -341,6 +352,7 @@ export class ApiSessionAgentController {
    * @param provider - provider route used by the request.
    * @param model - provider-owned model used by the request.
    * @param reasoningEffort - adapter-owned effort used by the request.
+   * @param maxTokens - explicit output cap used by the request.
    * @returns whether the pending selection was consumed.
    */
   consumeSelection(
@@ -348,8 +360,9 @@ export class ApiSessionAgentController {
     provider: string,
     model: string,
     reasoningEffort: string | undefined,
+    maxTokens: number | undefined,
   ): boolean {
-    return this.selections.get(agent)?.consume(provider, model, reasoningEffort) ?? false
+    return this.selections.get(agent)?.consume(provider, model, reasoningEffort, maxTokens) ?? false
   }
 
   /**
@@ -434,11 +447,17 @@ export class ApiSessionAgentController {
     if (published !== undefined && hasApiSessionSubagentOwner(this.ctx, published, live)) {
       throw new ApiSessionSubagentOwnership(sessionId)
     }
-    return (await this.ctx.agents.resume({
+    return this.adopt(await this.ctx.agents.resume({
       resumeSessionId: sessionId,
       agentOptions: this.agentOptions(),
       setup: composition.setup,
-    })).agent
+    }))
+  }
+
+  /** Retain one handle's disposer under its Session identity and return its Agent. */
+  private adopt(handle: AgentHandle): Agent {
+    this.handles.set(handle.agent.id, handle)
+    return handle.agent
   }
 
   private async createOrAdopt(
@@ -466,11 +485,11 @@ export class ApiSessionAgentController {
         const storedPreset = this.presetForObservation(observation)
         this.assertPresetUnchanged(sessionId, presetId, storedPreset)
         const composition = await this.composeAgent(storedPreset)
-        return (await this.ctx.agents.resume({
+        return this.adopt(await this.ctx.agents.resume({
           resumeSessionId: sessionId,
           agentOptions: this.agentOptions(),
           setup: composition.setup,
-        })).agent
+        }))
       } catch (error: unknown) {
         if (!(error instanceof SessionQueryError)
           || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
@@ -483,7 +502,7 @@ export class ApiSessionAgentController {
       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
     }
     const composition = await this.composeAgent(presetId)
-    return (await this.ctx.agents.create({
+    return this.adopt(await this.ctx.agents.create({
       sessionId,
       agentOptions: this.agentOptions(),
       meta: {
@@ -491,7 +510,24 @@ export class ApiSessionAgentController {
         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
       },
       setup: composition.setup,
-    })).agent
+    }))
+  }
+
+  /**
+   * Dispose the Agent this controller owns for one Session, draining its work
+   * before resolving. A Session whose live Agent this controller never created
+   * (a subagent child) is left alone and reported `false`.
+   * @param sessionId - Session whose owned Agent should be torn down.
+   * @returns whether an owned live Agent was disposed.
+   */
+  async disposeAgent(sessionId: SessionId): Promise<boolean> {
+    const handle = this.handles.get(sessionId)
+    this.handles.delete(sessionId)
+    if (handle === undefined) return false
+    // A replaced Agent leaves the stale disposer behind; the live identity decides.
+    if (this.ctx.agents.get(sessionId) !== handle.agent) return false
+    await handle.dispose()
+    return true
   }
 
   private agentOptions(): AgentOptions {
@@ -532,5 +568,6 @@ function agentModelSelection(selection: ModelSelection): AgentModelSelection {
     ...(selection.reasoningEffort === undefined
       ? {}
       : { reasoningEffort: ReasoningEffortId(selection.reasoningEffort) }),
+    ...(selection.maxTokens === undefined ? {} : { maxTokens: selection.maxTokens }),
   }
 }

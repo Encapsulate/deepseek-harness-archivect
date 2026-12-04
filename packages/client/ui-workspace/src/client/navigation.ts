@@ -73,6 +73,12 @@ export interface UiWorkspace {
    */
   unarchiveSession(sessionId: SessionId): Promise<void>
   /**
+   * Permanently delete a Session and clear it when it is the current
+   * selection. Unlike archiving, nothing survives for a later restore.
+   * @param sessionId - Session to delete.
+   */
+  deleteSession(sessionId: SessionId): Promise<void>
+  /**
    * Pin a Session on the Host, then lead it in its accounts' saved orders
    * (its Workspace group or Ungrouped, and the flat list). The order write
    * reads the memberships current at completion, so reorders that landed
@@ -131,6 +137,14 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
   private mainReference: SessionReference | undefined
+  /**
+   * User-initiated navigations in flight. Startup restoration yields to them:
+   * a pick landing while the initial restore is still resolving must not be
+   * stomped by that restore's own, later navigation.
+   */
+  private userNavigations = 0
+  /** Cancels the deferred startSession wait while the lists are still arriving. */
+  private pendingStart: (() => void) | undefined
 
   /**
    * @param ctx - Client root Context.
@@ -198,19 +212,46 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   openSession(target: SessionTarget): void {
-    this.replaceMain(target, this.lifetime.signal, 'reveal')
+    this.userNavigations += 1
+    try {
+      this.replaceMain(target, this.lifetime.signal, 'reveal')
+    } finally {
+      this.userNavigations -= 1
+    }
   }
 
   async openWorkspace(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void> {
+    this.userNavigations += 1
+    try {
+      await this.openWorkspaceInner(workspaceId, beforeOpen)
+    } finally {
+      this.userNavigations -= 1
+    }
+  }
+
+  private async openWorkspaceInner(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void> {
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
     let sessionId: SessionId
     try {
       sessionId = await this.connectWorkspace(workspaceId)
     } catch (error: unknown) {
-      // Reported here, not in connectWorkspace: startup restoration calls that
-      // directly and stays console-only.
-      if (!navigation.aborted) this.notify({ kind: 'createFailed', message: creationFailureMessage(error) })
-      throw error
+      // A snapshot refresh can land between the menu render and the click, so
+      // the picked id may already be gone from the list. One retry on the next
+      // tick recovers instead of bouncing the pick back to the placeholder.
+      const stale = error instanceof Error && error.message.includes('unknown workspace')
+      if (!stale) {
+        // Reported here, not in connectWorkspace: startup restoration calls
+        // that directly and stays console-only.
+        if (!navigation.aborted) this.notify({ kind: 'createFailed', message: creationFailureMessage(error) })
+        throw error
+      }
+      await new Promise(resolve => setTimeout(resolve, 250))
+      try {
+        sessionId = await this.connectWorkspace(workspaceId)
+      } catch (retryError: unknown) {
+        if (!navigation.aborted) this.notify({ kind: 'createFailed', message: creationFailureMessage(retryError) })
+        throw retryError
+      }
     }
     if (navigation.aborted) return
     this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
@@ -227,10 +268,31 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const currentWorkspaceId = current === undefined
       ? undefined
       : workspace.items.find(item => item.sessionIds.includes(current))?.workspaceId
-    const recent = workspace.phase === 'ready' && sessions.phase === 'ready'
-      ? recentWorkspace(workspace.items, sessions.byId)
-      : undefined
-    const target = workspaceId ?? currentWorkspaceId ?? recent
+    // Large histories arrive slowly over the LAN. Clearing the hero to
+    // "Choose workspace" before the lists land leaves it there with nothing
+    // scheduled to retry, so wait for readiness once and start then.
+    if (workspace.phase !== 'ready' || sessions.phase !== 'ready') {
+      if (this.pendingStart !== undefined) return
+      const retry = (): void => {
+        const nextWorkspace = this.workspaces.list.getSnapshot()
+        const nextSessions = this.sessions.list.getSnapshot()
+        if (nextWorkspace.phase !== 'ready' || nextSessions.phase !== 'ready') return
+        this.cancelPendingStart()
+        this.startSession(workspaceId)
+      }
+      const disposeWorkspaces = this.workspaces.list.subscribe(retry)
+      const disposeSessions = this.sessions.list.subscribe(retry)
+      this.pendingStart = () => {
+        disposeWorkspaces()
+        disposeSessions()
+      }
+      return
+    }
+    // The recent Workspace is the default; with none recorded (fresh install,
+    // or every history entry archived) fall back to the first one rather than
+    // clearing the hero.
+    const target = workspaceId ?? currentWorkspaceId
+      ?? recentWorkspace(workspace.items, sessions.byId) ?? workspace.items[0]?.workspaceId
     if (target === undefined) {
       this.clearMain()
       return
@@ -240,6 +302,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     )
   }
 
+  private cancelPendingStart(): void {
+    const pending = this.pendingStart
+    this.pendingStart = undefined
+    pending?.()
+  }
+
   async archiveSession(sessionId: SessionId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
     await this.workspaces.archiveSession(sessionId, options)
     if (this.mainReference?.sessionId === sessionId) this.clearMain()
@@ -247,6 +315,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   async unarchiveSession(sessionId: SessionId): Promise<void> {
     await this.workspaces.unarchiveSession(sessionId)
+  }
+
+  async deleteSession(sessionId: SessionId): Promise<void> {
+    await this.sessions.delete(sessionId)
+    if (this.mainReference?.sessionId === sessionId) this.clearMain()
   }
 
   async pinSession(sessionId: SessionId): Promise<void> {
@@ -310,12 +383,16 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     reconcile()
     return () => {
       this.lifetime.abort()
+      this.cancelPendingStart()
       disposeSessions()
       disposeWorkspaces()
     }
   }
 
   private async restoreSelection(workspaces: WorkspaceSnapshot, sessions: SessionListState): Promise<void> {
+    // A pick that already landed owns the frame: restoring the saved selection
+    // now would navigate a second time and visibly undo the choice.
+    if (this.userNavigations > 0) return
     const saved = this.selection.getSnapshot()
     if (saved.subagentAddress !== undefined) {
       this.replaceMain(saved.subagentAddress, this.lifetime.signal, 'preserve')
@@ -341,6 +418,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       target = prepared?.workspaceId
     }
     if (sessionId === undefined && target !== undefined) sessionId = await this.connectWorkspace(target)
+    if (this.userNavigations > 0) return
     if (sessionId !== undefined && !navigation.aborted) {
       this.replaceMain(sessionId, navigation, 'preserve')
     }

@@ -32,3 +32,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 export interface SettingsDocumentOpenValue {
   readonly opened: true
 }
+
+/** Acknowledgement that a Host restart was scheduled out of band. */
+export interface SettingsHostRestartValue {
+  /** Supervisor that brings the Host back: the systemd user unit, or the process itself. */
+  readonly supervisor: 'systemd' | 'process'
+}

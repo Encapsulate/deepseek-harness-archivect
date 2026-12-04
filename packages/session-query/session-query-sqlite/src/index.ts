@@ -83,7 +83,25 @@ export const SESSION_QUERY_SQLITE_MAX_LIMIT = 100
 export const SESSION_QUERY_SQLITE_SNIPPET_CHARS = 240
 
 // One transient source change gets a retry; repeated churn fails rather than monopolizing the queue.
-const STABLE_OBSERVATION_ATTEMPTS = 2
+const STABLE_OBSERVATION_ATTEMPTS = 3
+/** Parallel cold-log reads during one reconciliation pass. */
+const COLD_READ_CONCURRENCY = 32
+/** Most cold Session logs one reconciliation pass will read. */
+const MAX_COLD_READS_PER_PASS = 64
+/** Reuse the previous listing for bursts of searches instead of re-statting the corpus. */
+const OBSERVATION_REUSE_MS = 30_000
+
+/**
+ * Persistence revisions are `dev:ino:size:mtime:ctime` for current artifacts
+ * and carry one extra `:corpusHash` for legacy ones. The corpus hash covers
+ * every legacy file, so one migration rewrites all of them and no legacy
+ * Session ever matches again. Compare the file identity only.
+ */
+function stableRevision(revision: string | undefined): string | undefined {
+  if (revision === undefined) return undefined
+  const parts = revision.split(':')
+  return parts.length > 5 ? parts.slice(0, 5).join(':') : revision
+}
 
 /** SQLite module/handle opening phase; `never` disables full-text search entirely. */
 export type OpenAt = 'startup' | 'first-search' | 'never'
@@ -230,6 +248,8 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
   private _ready: Promise<void> | undefined
   private _db: DatabaseSync | undefined
   private _persistenceBinding: PersistenceBinding = { identity: Symbol() }
+  private _lastObserved: Map<SessionId, ObservedPersistedSession> | undefined
+  private _lastObservedAt = 0
   private _lastPersistenceIdentity: symbol | undefined
   private _persistenceEpoch = 0
   private _globalGeneration = 0
@@ -263,6 +283,13 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
   /** Open eagerly only when activation owns the configured readiness boundary. */
   protected async [Service.init](): Promise<void> {
     if (this.config.openAt === 'startup') await this._ensureReady(undefined)
+    // Warm the index in the background so the first search never pays for a
+    // cold corpus pass. Fire-and-forget: a failure leaves first-search intact.
+    if (this.config.openAt !== 'never') {
+      void this._ensureReady(undefined)
+        .then(() => this._serialized(undefined, async () => { await this._reconcile(undefined) }))
+        .catch((error: unknown) => { console.warn('[session-query] warm-up failed:', error instanceof Error ? error.message : error) })
+    }
   }
 
   override async searchSessions(
@@ -489,6 +516,8 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
     if (pointerChanged) this._persistenceEpoch += 1
     this._localGeneration = nextLocalGeneration
     this._lastPersistenceIdentity = observation.persistenceBinding.identity
+    this._lastObserved = observation.persisted
+    this._lastObservedAt = Date.now()
     return observation.persistenceBinding
   }
 
@@ -498,7 +527,18 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
   ): Promise<Observation> {
     for (let attempt = 0; attempt < STABLE_OBSERVATION_ATTEMPTS; attempt += 1) {
       assertNotAborted(signal)
+      const lastAttempt = attempt === STABLE_OBSERVATION_ATTEMPTS - 1
       const persistenceBinding = this._persistenceBinding
+      // A burst of keystrokes re-searches within a second or two; the corpus
+      // cannot meaningfully move in that window, so reuse the last listing
+      // instead of paying ~900 stats per keystroke.
+      if (attempt === 0 && this._lastObserved !== undefined
+        && this._lastPersistenceIdentity === persistenceBinding.identity
+        && Date.now() - this._lastObservedAt < OBSERVATION_REUSE_MS) {
+        const live = new Map<SessionId, ObservedSession>()
+        for (const session of this.ctx.sessions.list()) live.set(session.id, observeLive(session))
+        return { persistenceBinding, persisted: this._lastObserved, live }
+      }
       const persistence = persistenceBinding.service
       const initiallyLive = new Set(this.ctx.sessions.list().map(session => session.id))
       let persisted = new Map<SessionId, ObservedPersistedSession>()
@@ -510,26 +550,62 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
           const before = await persistence.list(listOptions)
           assertNotAborted(signal)
           persisted = materializePersistenceSnapshots(before)
+          // Cold reads are independent per Session and dominated by zstd
+          // decode + parse, so a serial pass over a large corpus keeps the
+          // serialized search gate wedged for minutes and an abandoned first
+          // search throws all of it away. Fan them out instead; the map keeps
+          // its order, so the write phase below stays deterministic.
+          const pending: ObservedPersistedSession[] = []
           for (const entry of persisted.values()) {
-            if (canReuseIndexed && indexed.get(entry.header.id)?.revision === entry.revision) continue
+            if (canReuseIndexed && stableRevision(indexed.get(entry.header.id)?.revision) === stableRevision(entry.revision)) continue
             // Skip work already shadowed by a live owner. The cold read is
             // non-mutating (interrupted turns are balanced in memory only), so
             // an owner attaching after this check cannot cause side effects;
             // the live-membership retry below makes the returned observation
             // live-preferred.
             if (initiallyLive.has(entry.header.id) || this.ctx.sessions.get(entry.header.id) !== undefined) continue
-            assertNotAborted(signal)
-            const loaded = await readColdSessionLog(persistence, entry.header.id, signal)
-            assertNotAborted(signal)
-            assertSessionHeadersCompatible(entry.header, loaded.header)
-            entry.loaded = observeSession(loaded.header, loaded.inheritedEventCount, loaded.events)
+            pending.push(entry)
           }
+          // Bound the cold work one search may pay for: a handful of
+          // pathological sessions must not stall the gate, and the backlog
+          // drains across successive searches.
+          const batch = pending.length > MAX_COLD_READS_PER_PASS ? pending.slice(0, MAX_COLD_READS_PER_PASS) : pending
+          let nextPending = 0
+          const readWorker = async (): Promise<void> => {
+            for (;;) {
+              const entry = batch[nextPending++]
+              if (entry === undefined) return
+              assertNotAborted(signal)
+              const loaded = await readColdSessionLog(persistence, entry.header.id, signal)
+              assertNotAborted(signal)
+              assertSessionHeadersCompatible(entry.header, loaded.header)
+              entry.loaded = observeSession(loaded.header, loaded.inheritedEventCount, loaded.events)
+            }
+          }
+          const workers = Math.min(
+            COLD_READ_CONCURRENCY,
+            Math.max(1, batch.length),
+          )
+          await Promise.all(Array.from({ length: workers }, readWorker))
           assertNotAborted(signal)
-          const afterSnapshots = await persistence.list(listOptions)
           assertNotAborted(signal)
-          const after = materializePersistenceSnapshots(afterSnapshots)
-          if (!samePersistenceSnapshots(persisted, after)) continue
-          if (this._persistenceBinding !== persistenceBinding) continue
+          // Nothing was read, so this pass cannot have changed anything the
+          // second listing would report; skip its 900-odd stats.
+          const after = batch.length === 0
+            ? persisted
+            : materializePersistenceSnapshots(await persistence.list(listOptions))
+          assertNotAborted(signal)
+          // A live-writing neighbour can keep the corpus from ever settling; on
+          // the final attempt index what was observed instead of throwing away
+          // a whole pass (the next search reconciles incrementally).
+          const coldOnly = (map: ReadonlyMap<SessionId, ObservedPersistedSession>): Map<SessionId, ObservedPersistedSession> => {
+            const out = new Map<SessionId, ObservedPersistedSession>()
+            for (const [id, entry] of map) if (!initiallyLive.has(id)) out.set(id, entry)
+            return out
+          }
+          if (!lastAttempt && batch.length === pending.length
+            && !samePersistenceSnapshots(coldOnly(persisted), coldOnly(after))) continue
+          if (!lastAttempt && this._persistenceBinding !== persistenceBinding) continue
         } catch (error: unknown) {
           if (isAbort(error) || signal?.aborted) {
             throw new SessionQueryError('session-search aborted', 'SESSION_QUERY_ABORTED', {

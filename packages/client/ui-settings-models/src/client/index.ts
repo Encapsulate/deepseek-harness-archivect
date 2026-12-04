@@ -146,9 +146,8 @@ export function apply(ctx: ClientContext): void {
       'settings.models.footer': { kind: 'list', scope: 'root' },
     },
   }, ModelsSection))
-  // Owner-local builds may suppress the versioned preview notice without
-  // changing the official distribution or the rest of onboarding.
-  if (!('dshDesktop' in globalThis) && process.env.DSH_CLIENT_DISABLE_WELCOME_NOTICE !== 'true') ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+  // This owner-local Harness build never registers the recurring preview notice.
+  if (false) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',
     order: -100,

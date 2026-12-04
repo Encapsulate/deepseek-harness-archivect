@@ -33,6 +33,7 @@
     { "path": "../../attachment/attachment" },
     { "path": "../../client/file-upload/tsconfig.host.json" },
     { "path": "../../client/connection/tsconfig.host.json" },
+    { "path": "../../compaction/compaction" },
     { "path": "../../interaction/permission-presets" },
     { "path": "../../jobs/jobs" },
     { "path": "../../fs/fs" },

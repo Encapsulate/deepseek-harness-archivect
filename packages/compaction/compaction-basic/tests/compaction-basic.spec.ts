@@ -427,6 +427,26 @@ describe('compact configuration and defaults', () => {
     })
   })
 
+  it('resolves a selector context profile into its encoded compaction policy', () => {
+    const policy = resolveTargetPolicy(resolveConfig({
+      headroomTokens: 8192,
+      maxTokens: 8192,
+    }), {
+      provider: 'venice',
+      model: 'deepseek-v4-1-flash-uncensored-ctx-524288-compact-35',
+    })
+    expect(policy).toMatchObject({
+      thresholdRatio: 0.35,
+      retainRatio: 0.1,
+      summarizationProvider: 'venice',
+      summarizationModel: 'deepseek-v4-1-flash-uncensored',
+    })
+    expect(resolveCompactSpec(policy, 524_288, 131_072)).toMatchObject({
+      thresholdTokens: 183_500,
+      retainTokens: 39_321,
+    })
+  })
+
   it.each([
     [1_048_576, 256_000, 727_040, 126_812],
     [1_000_000, 0, 800_000, 160_000],
@@ -1076,7 +1096,7 @@ describe('compaction region transaction', () => {
     await compact.compactRegion(nodes[1]!, nodes[2]!, agent(session, MODEL), SIGNAL)
 
     const { input } = compact.calls[0]!
-    expect(input).toEqual({ messages: prefix, tools })
+    expect(input).toEqual({ messages: prefix, tools, targetSummaryTokens: 256 })
   })
 
   it('omits the summarizer system prompt for an empty system head or a system-less surface', async () => {

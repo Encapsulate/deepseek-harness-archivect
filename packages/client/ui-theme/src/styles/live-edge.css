@@ -1,0 +1,73 @@
+/* OWNER OVERLAY — live edge.
+ *
+ * One shared animated hairline for every surface that opts in. A conic
+ * highlight orbits the box perimeter (--dsh-edge-angle) and the ring drifts
+ * through the matrix-rain hue wheel, so borders read as part of the field
+ * instead of neutral gray scaffolding.
+ *
+ * Only the motion lives here: consumers draw their own 1px ring pseudo with
+ * their own radius and mask, then borrow these keyframes by name (a CSS
+ * module never rewrites a keyframe it does not declare itself). Geometry
+ * stays local, motion stays identical everywhere.
+ *
+ * Recipe for a consumer:
+ *
+ *   .surface::before {
+ *     content: '';
+ *     position: absolute;
+ *     inset: 0;
+ *     padding: 1px;
+ *     border-radius: inherit;
+ *     background: conic-gradient(from var(--dsh-edge-angle), transparent 0 62%,
+ *       currentColor 78%, transparent 96%);
+ *     mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
+ *     mask-composite: exclude;
+ *     animation:
+ *       dsh-edge-sweep var(--dsh-edge-orbit) linear infinite,
+ *       dsh-edge-hue var(--dsh-edge-hue) linear infinite;
+ *     pointer-events: none;
+ *   }
+ */
+
+@property --dsh-edge-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+:root {
+  /* One perimeter orbit and one hue revolution. Deliberately slow: the edge
+     scans, it does not spin. */
+  --dsh-edge-orbit: 6.5s;
+  --dsh-edge-hue: 6s;
+  /* Resting ink of an opted-in hairline, before the hue drift takes over. */
+  --dsh-edge-ink: hsl(158deg 92% 62%);
+}
+
+@keyframes dsh-edge-sweep {
+  from {
+    --dsh-edge-angle: 0deg;
+  }
+
+  to {
+    --dsh-edge-angle: 360deg;
+  }
+}
+
+@keyframes dsh-edge-hue {
+  from {
+    filter: hue-rotate(0deg);
+  }
+
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+/* Reduced motion parks the highlight: the ring stays lit at its origin. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dsh-edge-orbit: 0s;
+    --dsh-edge-hue: 0s;
+  }
+}

@@ -69,7 +69,7 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
   const ctx = new Context()
   let defaultSelection: ModelSelection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
   let selected = defaultSelection
-  const calls = { models: 0, select: 0 }
+  const calls = { models: 0, select: 0, compact: 0 }
   const projections = new Map<SessionId, SnapshotStore<ModelSelectionProjection | undefined>>()
   // Whether the Host advertises available models for the current route.
   let routable = true
@@ -104,7 +104,20 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
       return Promise.resolve({ ok: true as const, value: { selected } })
     },
   }
-  const remote = Object.assign(new TestRemote(ctx), { session: sessionRemote })
+  const commandsRemote = {
+    execute: (sessionId: SessionId, line: string, attachments: readonly unknown[]) => {
+      expect(sessionId).toBe(sid('s1'))
+      expect(line).toBe('/compact')
+      expect(attachments).toEqual([])
+      calls.compact += 1
+      return Promise.resolve({
+        ok: true as const,
+        value: { result: { kind: 'success' as const, text: 'Compacted history.' } },
+      })
+    },
+  }
+  const remote = Object.assign(new TestRemote(ctx), { commands: commandsRemote, session: sessionRemote })
+  ctx.reflect.provide('remote.commands', commandsRemote)
   ctx.reflect.provide('remote.session', sessionRemote)
   const blocks = new Map<SessionId, { reason: string } | undefined>()
   ctx.provide('conversation', {
@@ -223,6 +236,14 @@ describe('ui-model-selection dual entry', () => {
     expect(b.seat().inject).toBeTypeOf('function')
     // Copy rides the standard locale seat.
     expect(b.seat().locale).toBe('model')
+  })
+
+  it('dispatches Force compact through the injected command namespace', async () => {
+    const b = await bench()
+    b.mint('s1')
+    const compact = b.seat().inject?.(sid('s1')).compact
+    await expect(compact?.()).resolves.toBe('Compacted history.')
+    expect(b.calls.compact).toBe(1)
   })
 
   it.each(['zh', 'en'] as const)('shows names and providers without catalog descriptions (%s)', async (locale) => {
@@ -534,7 +555,7 @@ describe('ui-model-selection dual entry', () => {
     })).rejects.toThrow(/unavailable for addressed subagent/)
     b.ctx.emit('connection/reset')
     await Promise.resolve()
-    expect(b.calls).toEqual({ models: 2, select: 0 })
+    expect(b.calls).toEqual({ models: 2, select: 0, compact: 0 })
   })
 })
 

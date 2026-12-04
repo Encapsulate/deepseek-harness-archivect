@@ -1,4 +1,4 @@
-/* NEW SESSION hero (figma Input_Bottom 75:8208): fish + title, workspace chip
+/* NEW SESSION hero (figma Input_Bottom 75:8208): mark + title, workspace chip
    above the shared InputBar card. The input itself is InputBar — only stack
    geometry and the chip live here. */
 
@@ -32,10 +32,10 @@
      one centered line while they fit; squeezed, the fish takes its own line
      above the group. No breakpoint. */
   flex-wrap: wrap;
-  column-gap: 10px;
+  column-gap: 24px;
   /* Wrapped, the fish sits on its own line; more air than the 10px side gap
      keeps it reading as a mark above the title, not a squeezed inline glyph. */
-  row-gap: 12px;
+  row-gap: 14px;
   align-items: center;
   justify-content: center;
   font-size: 26px;
@@ -53,26 +53,80 @@
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  /* Superscript sits 7 from the title. */
-  column-gap: 7px;
+  /* Plaque sits beside the mark, centered on its optical middle. */
+  column-gap: 0;
   row-gap: 4px;
   min-width: 0;
 }
 
+/* Terminal tag, not a pill: a smoked plate with a hairline, a cold outer
+   bloom and bracketed margins — the plaque reads as a prompt annotation
+   riding the mark, and its ink runs the same sweep as the field. */
 .previewBadge {
-  align-self: flex-start;
-  margin-top: 2px;
-  padding: 1px 7px 0;
-  border: 0.5px solid var(--dsw-alias-interactive-bg-hover);
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-label-primary-bluish);
+  position: relative;
+  align-self: center;
+  margin-top: 0;
+  padding: 5px 11px 4px;
+  border: 0;
+  border-radius: 2px;
+  background: linear-gradient(
+    color-mix(in srgb, #000 72%, transparent),
+    color-mix(in srgb, #000 90%, transparent)
+  );
+  color: #63f2a4;
   font-family: var(--ds-font-family-code);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.28em;
   white-space: nowrap;
+  text-shadow: 0 0 10px color-mix(in srgb, currentColor 60%, transparent);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, currentColor 30%, transparent),
+    0 0 16px -5px color-mix(in srgb, currentColor 70%, transparent);
+  backdrop-filter: blur(3px);
+  animation: og-rain-hue 10.7s linear infinite;
+}
+
+/* Brackets hang outside the plate, dimmed so the wordmark stays dominant. */
+.previewBadge::before,
+.previewBadge::after {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.4;
+  font-weight: 400;
+}
+
+.previewBadge::before {
+  content: '[';
+  left: -13px;
+}
+
+.previewBadge::after {
+  content: ']';
+  right: -13px;
+}
+
+/* The plaque ink follows the matrix-rain field: the same rising hue sweep at
+   the field's default speed (about one revolution every 10.7s). */
+@keyframes og-rain-hue {
+  0%,
+  100% {
+    color: hsl(150deg 95% 62%);
+  }
+
+  25% {
+    color: hsl(205deg 95% 64%);
+  }
+
+  50% {
+    color: hsl(265deg 95% 72%);
+  }
+
+  75% {
+    color: hsl(325deg 95% 68%);
+  }
 }
 
 /* Keep hover detection on a stationary box while the mark moves within it;
@@ -84,38 +138,256 @@
   justify-content: center;
 }
 
-/* The swim morph's curves poke slightly past the viewBox edges, so clipping
-   would slice the tail mid-wag. The hero mark stays in the same primary ink
-   as its headline. */
-.fish {
+/* The mark wears the field's own ink — the matrix green on the rain's hue
+   sweep — instead of the headline's white, so the glyph and the plaque read as
+   one instrument. */
+.mark {
   display: block;
   overflow: visible;
-  transform-origin: 50% 60%;
-  color: var(--dsw-alias-label-primary);
+  color: #63f2a4;
+  animation: og-rain-hue 10.7s linear infinite;
 }
 
-/* Hover swim: a slow continuous sway about the body center — the head
-   (left) lifts as the whale rises, then settles back with a small
-   counter-tilt, like treading water. Negative rotation = head up (the head
-   is the left half; origin 50% 60%). */
-@keyframes hero-fish-swim {
+/* The mark is drawn at a fixed 462x152. On a phone column that is the entire
+   width, so the spiral degrades into noise and shoves the plaque onto a second
+   line. Cap it against the viewport and let the intrinsic ratio set the
+   height; the hero also sheds its 24px side pad there, since the composer's
+   own clearance already holds the card off the edges. */
+@media (max-width: 560px) {
+  /* Size the box to the viewBox's own ratio (100x76). The desktop 462x152 box
+     is far wider than the art, so `meet` letterboxes the ink into a ~43%
+     centre slice — on a phone that renders the mark at half size inside a box
+     of dead air, and any gap measured from the box edge lands nowhere near the
+     ink. Matching the ratio makes the ink fill the element, so the drops hug
+     the drawing and the plaque sits against real ink. */
+  .mark {
+    width: min(200px, 52vw);
+    height: auto;
+    aspect-ratio: 100 / 76;
+    /* The mark is hairline ink over a dense glyph field and drowns in it. A
+       pair of black drops pushes the rain back without a visible plate. */
+    filter: drop-shadow(0 0 12px rgb(0 0 0 / 0.95)) drop-shadow(0 0 30px rgb(0 0 0 / 0.85));
+  }
+
+  /* Stacked, not beside: the plaque is ~54px wide, so a row offsets the mark
+     that much to the left of the screen centre and reads lopsided. Under the
+     mark the lockup centres on the axis and the plaque still annotates it. The
+     gap clears the spiral's lower arc, which reaches the bottom of the mark
+     box and otherwise cuts through the plate's top-left corner. */
+  .headline {
+    flex-direction: column;
+    column-gap: 0;
+    row-gap: 20px;
+  }
+
+  /* At 12.5px the tracked mono wordmark needs more room than the 11px side pads
+     buy, so the text overflows its own plate: the closing bracket collides with
+     the last letter while the opening one disappears under the fill. Wider pads
+     seat the brackets outside the ink, and an opaque plate stops the rain
+     punching through the wordmark at this size (the 88% fill still let runes
+     read as if they sat on top of it). */
+  .previewBadge {
+    padding: 5px 15px 4px;
+    letter-spacing: 0.16em;
+    text-align: center;
+    background: linear-gradient(#060b0e, #03070a);
+  }
+
+  /* The phone column anchors the stack low (ConversationRoot), so the foot pad
+     only has to hold the card off the floor; 12vh would eat most of a short
+     viewport and strand the art mid-field. */
+  .root {
+    padding: 0 12px 20px;
+    /* The rain runs at full strength on a phone and the neon lockup competes
+       with it glyph for glyph. A soft dark well behind the art buys local
+       contrast without flattening the field at the screen edges. */
+    background: radial-gradient(
+      125% 88% at 50% 60%,
+      rgb(3 7 10 / 0.82) 0%,
+      rgb(3 7 10 / 0.48) 48%,
+      rgb(3 7 10 / 0) 82%
+    );
+  }
+}
+
+/* Mid frames (small tablets, split panes): the column is already several
+   hundred px wide, so the authored 200x152 box reads as a stamp adrift in the
+   field and the lockup loses its anchor. Scale the mark with the column
+   instead, and match the viewBox ratio (100/76) so the ink fills the box
+   rather than letterboxing inside it. The landscape-phone block below still
+   wins on short viewports, where height, not width, is the scarce axis. */
+@media (min-width: 561px) and (max-width: 980px) {
+  .mark {
+    width: min(272px, 34vw);
+    height: auto;
+    aspect-ratio: 100 / 76;
+    filter: drop-shadow(0 0 12px rgb(0 0 0 / 0.9)) drop-shadow(0 0 28px rgb(0 0 0 / 0.8));
+  }
+}
+
+/* Landscape phone: the column is barely 260px tall, so a full-size mark plus
+   the stacked plaque and the card cannot fit and the art squeezes the composer
+   off the floor. Halve the lockup and put the plaque back beside it, where the
+   spare width is. */
+@media (max-width: 911px) and (max-height: 510px) {
+  .mark {
+    width: min(148px, 30vw);
+  }
+
+  .headline {
+    flex-direction: row;
+    align-items: center;
+    column-gap: 14px;
+    row-gap: 0;
+  }
+
+  .previewBadge {
+    padding: 4px 10px;
+    letter-spacing: 0.12em;
+  }
+
+  .root {
+    padding-bottom: 8px;
+  }
+}
+
+/* Recursion layer: one rosette of arms over the lattice. The transform is
+   written frame by frame from the driver, so nothing here animates — a CSS
+   animation would fight the integration and snap whenever it restarted. */
+.recursion {
+  transform-box: view-box;
+  transform-origin: 17.542px 51.693px;
+  will-change: transform, opacity;
+  /* Fewer arms carry heavier ink, more arms finer ink, so the rosette keeps a
+     constant optical density however it opens. */
+  --arm-weight: 1.1;
+}
+
+.recursion[data-layer='follower'] {
+  --arm-weight: 0.85;
+}
+
+/* The lattice counter-spins against its layer (also written by the driver), so
+   the squares stay upright and nested while the arms whirl. */
+.latticeSpin {
+  transform-box: view-box;
+  transform-origin: 17.542px 51.693px;
+}
+
+/* The Fibonacci lattice recurses with the arms: the squares are the
+   construction, so they are drawn, not implied. */
+.lattice {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.85;
+  opacity: 0.34;
+  transition: opacity 320ms ease;
+}
+
+/* The spiral plots itself, arm by arm, and starts over: the φ construction
+   runs as a loop. pathLength=1 normalizes the dash units, so the trace is
+   exact whatever the geometry does. */
+.spiral {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--arm-weight, 1.1);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  filter: drop-shadow(0 0 1.4px color-mix(in srgb, currentColor 35%, transparent));
+}
+
+/* Soft bloom under the spiral keeps the heavier line from going flat. */
+.spiralHalo {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.05;
+}
+
+/* The eye: a soft core the arms wind out of. */
+.eye {
+  mix-blend-mode: screen;
+  opacity: 0.8;
+}
+
+/* The infinity breathes on the mark's right shoulder: a slow swell with a
+   soft halo, and its ink rides the same matrix-rain hue sweep as the plaque
+   so the loop reads as part of the field. Scaling happens inside the group's
+   own fill box so the loop grows around itself instead of drifting; the glow
+   is currentColor, so it travels with the ink. */
+.infinity {
+  color: #63f2a4;
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 60%, transparent));
+  transition: filter 320ms ease;
+  animation:
+    hero-infinity-pulse 1.9s ease-in-out infinite,
+    og-rain-hue 10.7s linear infinite;
+}
+
+/* The loop itself only ghosts in: the stream of dots is the glyph. */
+.infinityTrack {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.3;
+}
+
+.swarm {
+  fill: currentColor;
+  stroke: none;
+}
+
+@keyframes hero-infinity-pulse {
   0%,
   100% {
-    transform: none;
+    transform: scale(1);
+    opacity: 0.72;
   }
 
-  35% {
-    transform: rotate(-4deg) translate(-0.4px, -0.9px);
-  }
-
-  70% {
-    transform: rotate(1.6deg) translate(0.3px, 0.2px);
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
   }
 }
 
+/* Hover lifts the mark without retiming it: changing a running animation's
+   duration snaps every layer back to a new phase, so the pointer only touches
+   opacity and glow — the motion keeps its own clock. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .fishHitbox:hover .fish {
-    animation: hero-fish-swim 1.6s ease-in-out infinite;
+  .mark[data-hovering] .lattice {
+    opacity: 0.44;
+  }
+
+  .mark[data-hovering] .infinity {
+    filter: drop-shadow(0 0 8px color-mix(in srgb, currentColor 85%, transparent));
+  }
+}
+
+/* Reduced motion drops the swell but keeps the slow ink drift: the hue sweep
+   is the field's identity, not movement. */
+@media (prefers-reduced-motion: reduce) {
+  .workspace::before {
+    animation: none;
+  }
+
+  /* Reduced motion parks the recursion: one static layer, fully traced. */
+  .recursion[data-layer='follower'] {
+    display: none;
+  }
+
+  .infinity {
+    animation: og-rain-hue 10.7s linear infinite;
+  }
+
+  .previewBadge {
+    animation: none;
   }
 }
 
@@ -150,6 +422,7 @@
    ellipsis down to nothing, so folder and chevron always sit snug against
    whatever text remains — full text, ellipsized text, or none. */
 .workspace {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -169,6 +442,37 @@
 .workspace:not(:disabled):hover,
 .workspace[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* Live edge on the workspace chip, woken by pointer or open menu. */
+.workspace::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--dsh-edge-angle),
+    transparent 0 52%,
+    color-mix(in srgb, var(--dsh-edge-ink) 45%, transparent) 70%,
+    var(--dsh-edge-ink) 84%,
+    transparent 96%
+  );
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+  animation:
+    dsh-edge-sweep var(--dsh-edge-orbit) linear infinite,
+    dsh-edge-hue var(--dsh-edge-hue) linear infinite;
+}
+
+.workspace:not(:disabled):hover::before,
+.workspace[aria-expanded='true']::before {
+  opacity: 0.9;
 }
 
 /* Locked form (bound guidance state): a static echo — no hover feedback, no
@@ -226,7 +530,7 @@
 
 .modalError {
   margin-top: 8px;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 20px;
+  line-height: 28px;
   color: var(--dsw-alias-state-error-primary);
 }

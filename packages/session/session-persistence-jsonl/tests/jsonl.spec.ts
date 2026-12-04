@@ -1342,6 +1342,55 @@ describe('JsonlSessionPersistence: immutable format generations', () => {
   })
 })
 
+describe('JsonlSessionPersistence: permanent deletion', () => {
+  let ctx: Context
+  beforeEach(async () => {
+    root = await freshRoot()
+    ctx = new Context()
+    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  })
+  afterEach(async () => { await ctx.fiber.dispose() })
+
+  it('removes the session directory so the session disappears from stat and list', async () => {
+    const header = meta('deleted-session', '/work')
+    const handle = await ctx.sessionPersistence.create(header)
+    await handle.flush()
+    await handle.close()
+    const dir = dirname(rawLogPath(root, header.cwd, header.id))
+    expect(await stat(dir)).toBeDefined()
+
+    await expect(ctx.sessionPersistence.delete(header.id)).resolves.toBe(true)
+
+    await expect(stat(dir)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(ctx.sessionPersistence.stat(header.id)).resolves.toBeUndefined()
+    expect(await ctx.sessionPersistence.list()).toEqual([])
+  })
+
+  it('is idempotent for an already removed and for an unknown session', async () => {
+    const header = meta('deleted-twice', '/work')
+    const handle = await ctx.sessionPersistence.create(header)
+    await handle.flush()
+    await handle.close()
+
+    await expect(ctx.sessionPersistence.delete(header.id)).resolves.toBe(true)
+    await expect(ctx.sessionPersistence.delete(header.id)).resolves.toBe(false)
+    await expect(ctx.sessionPersistence.delete(SessionId('never-existed'))).resolves.toBe(false)
+  })
+
+  it('observes cancellation before removal', async () => {
+    const header = meta('delete-cancelled', '/work')
+    const handle = await ctx.sessionPersistence.create(header)
+    await handle.flush()
+    await handle.close()
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(ctx.sessionPersistence.delete(header.id, { signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    await expect(ctx.sessionPersistence.stat(header.id)).resolves.toBeDefined()
+  })
+})
+
 describe('JsonlSessionPersistence: durability and crash semantics', () => {
   let ctx: Context
   beforeEach(async () => {

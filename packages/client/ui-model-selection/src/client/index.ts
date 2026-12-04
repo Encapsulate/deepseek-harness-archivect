@@ -104,7 +104,7 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
 const NS = 'model'
 
 /** Required services: the contribution registry, the seat's slot registry, locale, and the service's own faces. */
-export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.session']
+export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.commands', 'remote.session']
 
 /**
  * Client plugin body: mount ModelDirectoryResolver, register the `model` dictionaries,
@@ -178,6 +178,13 @@ export function apply(ctx: ClientContext): void {
         return {
           available,
           directory: directory.store,
+          compact: async () => {
+            const result = await scope.remote.commands.execute(sessionId, '/compact', [])
+            if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
+            if (result.value === undefined) throw new Error('The compact command is unavailable for this session.')
+            if (result.value.result.kind === 'error') throw new Error(result.value.result.text)
+            return result.value.result.text ?? 'Compaction finished.'
+          },
           load: () => {
             if (available) directory.load().catch(() => { /* surfaced on the store */ })
           },

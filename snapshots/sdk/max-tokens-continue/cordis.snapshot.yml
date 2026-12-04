@@ -1,0 +1,7 @@
+# This scenario opts into the bounded continuation policy while the rest of
+# the base-backed snapshot corpus keeps the base bundle's ordinary behavior.
+- insert:
+    - id: max-token-continuation
+      name: '@deepseek-ai/dsh-max-token-continuation'
+      config:
+        maxContinuations: 8

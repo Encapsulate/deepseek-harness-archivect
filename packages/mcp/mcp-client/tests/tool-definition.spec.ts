@@ -7,6 +7,40 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMcpToolDefinition } from '../src/index.ts'
 
 describe('MCP result callback adaptation', () => {
+  it('normalizes full MCP JSON Schema before ToolRuntime registration', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SystemPrompt)
+      await ctx.plugin(ToolRuntime)
+      ctx.tools.register(createMcpToolDefinition(ctx, {
+        name: 'metasploit_search', rawName: 'msf_search_modules', description: 'Search modules.',
+        inputSchema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          type: 'object',
+          properties: {
+            query: { type: 'string', minLength: 1, maxLength: 500, description: 'Search query.' },
+            limit: { type: 'integer', minimum: 1, maximum: 1000 },
+            options: { type: 'object', additionalProperties: { type: 'string' } },
+          },
+          required: ['query'],
+        },
+        call: async () => ({ content: [{ type: 'text', text: 'ok' }] }),
+      }))
+
+      expect(ctx.tools.get('metasploit_search')?.parameters).toEqual({
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Search query.' },
+          limit: { type: 'integer' },
+          options: { type: 'object', properties: {}, additionalProperties: true },
+        },
+        required: ['query'],
+      })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('preserves the exact execution, arguments and canonical structured results', async () => {
     const ctx = new Context()
     try {

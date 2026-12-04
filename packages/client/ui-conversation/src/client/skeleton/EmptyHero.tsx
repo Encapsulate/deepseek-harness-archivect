@@ -1,10 +1,10 @@
 // The composer remains in ConversationRoot so switching out of the blank-draft
 // phase does not remount its textarea.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import {
-  FISH_LOGO_PATH, FISH_LOGO_VIEWBOX, IconChevronDownOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
+  IconChevronDownOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { ConversationContentProps } from '../contract/slots.ts'
@@ -71,55 +71,287 @@ export interface HeroShellProps {
   children?: ReactNode
 }
 
-/* Hover swim morph targets: the resting FISH_LOGO_PATH with weighted
-   regional deformation baked in (generated programmatically — parse the
-   path's absolute M/C/L/Z commands, displace points with smoothstep falloff
-   weights, emit the same command structure so SMIL can interpolate `d`
-   between them). Tail: rotation about (15.6, 5.2) with weight growing toward
-   the tail tip (x>15, y<8.5) — UP -7°, DOWN +6°. Mouth/fin swoosh: a bend,
-   not a rotation — vertical lift with weight-squared falloff from the body
-   anchor (14.1, 15.0), so the near end stays seated and the mouth corner
-   sweeps most, a smile lift (UP -0.7 units at the tip, DOWN +0.5). The eye
-   subpaths carry zero weight and stay fixed. */
-const HERO_SWIM_UP_PATH =
-  'M22.403 0.567C22.145 0.477 22.068 0.718 21.939 0.85C21.895 0.893 21.86 0.947 21.824 0.997C21.515 1.421 21.13 1.721 20.591 1.77C19.829 1.867 19.221 2.244 18.712 2.958C18.535 2.227 18.116 1.839 17.516 1.626C17.203 1.506 16.887 1.379 16.663 1.064C16.508 0.839 16.462 0.581 16.383 0.329C16.332 0.176 16.283 0.02 16.121 -0.002C15.944 -0.029 15.875 0.133 15.805 0.269C15.52 0.822 15.408 1.43 15.42 2.046C15.449 3.432 16.031 4.532 17.202 5.274C17.337 5.356 17.374 5.445 17.335 5.582C17.261 5.862 17.169 6.134 17.086 6.413C17.032 6.59 16.952 6.63 16.764 6.558C16.118 6.301 15.562 5.909 15.074 5.433C14.248 4.633 13.5 3.751 12.568 3.06C12.349 2.898 12.13 2.748 11.903 2.605C10.952 1.682 12.028 0.923 12.277 0.833C12.537 0.739 12.367 0.416 11.526 0.42C10.684 0.424 9.914 0.706 8.933 1.081C8.789 1.138 8.638 1.179 8.484 1.213C7.593 1.044 6.668 1.006 5.702 1.115C3.883 1.318 2.43 2.178 1.362 3.646C0.079 5.41 -0.223 7.415 0.147 9.506C0.535 11.71 1.66 13.535 3.389 14.962C5.181 16.441 7.246 17.166 9.601 17.027C11.032 16.944 12.624 16.753 14.421 15.232C14.874 15.458 15.35 15.548 16.138 15.615C16.746 15.672 17.331 15.585 17.784 15.491C18.493 15.341 18.444 14.684 18.188 14.564C16.108 13.595 16.565 13.989 16.15 13.67C17.206 12.42 18.82 10.198 19.363 7.086C19.421 6.709 19.484 6.171 19.469 5.866C19.458 5.681 19.493 5.604 19.681 5.556C20.199 5.412 20.691 5.172 21.125 4.806C22.366 3.824 22.758 2.554 22.708 1.1C22.7 0.878 22.649 0.654 22.403 0.567ZM11.175 14.451C9.159 12.726 8.182 12.088 7.778 12.067C7.401 12.047 7.469 12.505 7.552 12.807C7.639 13.103 7.752 13.313 7.91 13.581C8.02 13.758 8.095 14.01 7.801 14.16C7.152 14.487 6.023 13.806 5.97 13.772C4.657 12.85 3.559 11.766 2.785 10.369C2.037 9.025 1.603 7.583 1.532 6.044C1.513 5.672 1.622 5.541 1.992 5.473C2.479 5.383 2.981 5.364 3.468 5.436C5.525 5.736 7.276 6.675 8.744 8.323C9.582 9.299 10.216 10.425 10.869 11.496C11.563 12.592 12.31 13.603 13.262 14.414C13.598 14.696 13.866 14.91 14.123 15.068C13.349 15.154 12.058 15.167 11.175 14.452L11.175 14.451ZM12.141 8.26C12.141 8.095 12.273 7.963 12.439 7.963C12.476 7.963 12.511 7.971 12.541 7.982C12.582 7.997 12.62 8.019 12.65 8.053C12.704 8.106 12.733 8.181 12.733 8.26C12.733 8.425 12.601 8.556 12.435 8.556C12.27 8.556 12.141 8.425 12.141 8.26ZM15.142 9.799C14.949 9.878 14.757 9.945 14.572 9.953C14.284 9.968 13.972 9.851 13.802 9.709C13.537 9.487 13.348 9.363 13.27 8.977C13.236 8.812 13.255 8.556 13.284 8.41C13.352 8.094 13.277 7.892 13.055 7.708C12.873 7.558 12.643 7.516 12.39 7.516C12.296 7.516 12.209 7.475 12.145 7.441C12.039 7.389 11.952 7.257 12.035 7.096C12.062 7.043 12.19 6.916 12.22 6.893C12.563 6.698 12.96 6.762 13.326 6.908C13.665 7.047 13.922 7.302 14.292 7.663C14.669 8.098 14.738 8.218 14.953 8.545C15.123 8.801 15.277 9.063 15.383 9.364C15.447 9.551 15.364 9.705 15.142 9.799Z'
-const HERO_SWIM_DOWN_PATH =
-  'M23.271 2.216C23.039 2.071 22.91 2.287 22.755 2.388C22.703 2.42 22.656 2.464 22.61 2.505C22.214 2.848 21.771 3.054 21.225 2.956C20.412 2.784 19.68 2.919 19.005 3.435C18.92 2.663 18.493 2.157 17.808 1.798C17.446 1.621 17.08 1.449 16.83 1.111C16.656 0.872 16.611 0.612 16.524 0.354C16.469 0.198 16.414 0.039 16.223 0.009C16.017 -0.024 15.936 0.137 15.856 0.271C15.539 0.822 15.418 1.43 15.429 2.046C15.454 3.432 16.041 4.538 17.196 5.36C17.325 5.456 17.356 5.547 17.312 5.674C17.229 5.936 17.134 6.191 17.051 6.454C16.999 6.623 16.921 6.659 16.738 6.58C16.107 6.306 15.56 5.909 15.074 5.433C14.248 4.633 13.5 3.751 12.568 3.06C12.349 2.898 12.13 2.748 11.903 2.605C10.952 1.682 12.028 0.923 12.277 0.833C12.537 0.739 12.367 0.416 11.526 0.42C10.684 0.424 9.914 0.706 8.933 1.081C8.789 1.138 8.638 1.179 8.484 1.213C7.593 1.044 6.668 1.006 5.702 1.115C3.883 1.318 2.43 2.178 1.362 3.646C0.079 5.41 -0.223 7.415 0.147 9.506C0.535 11.71 1.66 13.535 3.389 14.962C5.181 16.441 7.246 17.166 9.601 17.027C11.032 16.944 12.624 16.753 14.421 15.232C14.874 15.458 15.35 15.548 16.138 15.615C16.746 15.672 17.331 15.585 17.784 15.491C18.493 15.341 18.444 14.684 18.188 14.564C16.108 13.595 16.565 13.989 16.15 13.67C17.206 12.42 18.82 10.198 19.278 7.246C19.318 6.948 19.375 6.534 19.371 6.293C19.371 6.145 19.411 6.092 19.597 6.098C20.113 6.109 20.619 6.051 21.096 5.891C22.503 5.375 23.169 4.232 23.448 2.804C23.49 2.586 23.491 2.356 23.271 2.216ZM11.175 14.49C9.159 13.005 8.182 12.567 7.778 12.621C7.401 12.673 7.469 13.087 7.552 13.354C7.639 13.619 7.752 13.797 7.91 14.024C8.02 14.175 8.095 14.406 7.801 14.609C7.152 15.063 6.023 14.63 5.97 14.609C4.657 13.941 3.559 12.965 2.785 11.569C2.037 10.225 1.603 8.783 1.532 7.244C1.513 6.872 1.622 6.741 1.992 6.673C2.479 6.583 2.981 6.564 3.468 6.636C5.525 6.936 7.276 7.843 8.744 9.163C9.582 9.888 10.216 10.783 10.869 11.679C11.563 12.659 12.31 13.617 13.262 14.415C13.598 14.696 13.866 14.91 14.123 15.068C13.349 15.155 12.058 15.177 11.175 14.491L11.175 14.49ZM12.141 8.26C12.141 8.095 12.273 7.963 12.439 7.963C12.476 7.963 12.511 7.971 12.541 7.982C12.582 7.997 12.62 8.019 12.65 8.053C12.704 8.106 12.733 8.181 12.733 8.26C12.733 8.425 12.601 8.556 12.435 8.556C12.27 8.556 12.141 8.425 12.141 8.26ZM15.142 9.799C14.949 9.878 14.757 9.945 14.572 9.953C14.284 9.968 13.972 9.851 13.802 9.709C13.537 9.487 13.348 9.363 13.27 8.977C13.236 8.812 13.255 8.556 13.284 8.41C13.352 8.094 13.277 7.892 13.055 7.708C12.873 7.558 12.643 7.516 12.39 7.516C12.296 7.516 12.209 7.475 12.145 7.441C12.039 7.389 11.952 7.257 12.035 7.096C12.062 7.043 12.19 6.916 12.22 6.893C12.563 6.698 12.96 6.762 13.326 6.908C13.665 7.047 13.922 7.302 14.292 7.663C14.669 8.098 14.738 8.218 14.953 8.545C15.123 8.801 15.277 9.063 15.383 9.364C15.447 9.551 15.364 9.705 15.142 9.799Z'
+/** The infinity loop, shared by the visible track and the particle sampler. */
+const INFINITY_D = 'M80 35C70.9 22 59.2 22 59.2 35C59.2 48 70.9 48 80 35C89.1 22 100.8 22 100.8 35C100.8 48 89.1 48 80 35Z'
+
+/** Golden ratio, the spacing/decay base of the swarm. */
+const PHI = (1 + Math.sqrt(5)) / 2
+
+/** Particle count: dense enough to read as a stream, sparse enough to stay crisp. */
+const PARTICLE_COUNT = 30
 
 /**
- * The hero fish (34px wide), static at rest. Hovering swims the whale in
- * place: a gentle head-up sway (CSS, on the hitbox hover) while the body
- * itself morphs — SMIL interpolates `d` through the tail-up and tail-down
- * targets on the same 1.6s period, so the tail wags and the fin flutters in
- * real curve deformation. Decorative — hidden from the accessibility tree;
- * reduced motion keeps the static filled logo on hover (sampled at
- * mouseenter; a mid-hover preference change takes effect on the next enter).
- * @param props.hovering - driven by the hitbox parent's pointer state.
- * @returns the fish svg element.
+ * The quarter-arc spiral through the lattice (radii 8, 5, 3, 2, 1, 1). Shared
+ * by the halo, the traced stroke and every recursion layer.
  */
-function HeroFish({ hovering }: { hovering: boolean }) {
+const SPIRAL_D = 'M17.54 51.69 L18.16 51.65 L18.77 51.53 L19.36 51.33 L19.92 51.05 L20.44 50.71 L20.91 50.30 L21.32 49.83 L21.67 49.31 L21.94 48.75 L22.15 48.16 L22.27 47.55 L22.31 46.92 L22.27 46.30 L22.15 45.69 L21.94 45.10 L21.67 44.54 L21.32 44.02 L20.91 43.55 L20.44 43.14 L19.92 42.79 L19.36 42.52 L18.77 42.32 L18.16 42.19 L17.54 42.15 L16.29 42.24 L15.07 42.48 L13.89 42.88 L12.77 43.43 L11.73 44.12 L10.79 44.95 L9.97 45.89 L9.28 46.92 L8.73 48.04 L8.33 49.22 L8.08 50.45 L8.00 51.69 L8.12 53.56 L8.49 55.40 L9.09 57.17 L9.92 58.85 L10.96 60.40 L12.19 61.81 L13.60 63.04 L15.15 64.08 L16.83 64.91 L18.60 65.51 L20.44 65.88 L22.31 66.00 L25.42 65.80 L28.48 65.19 L31.43 64.18 L34.23 62.81 L36.82 61.07 L39.17 59.02 L41.23 56.67 L42.96 54.08 L44.34 51.28 L45.34 48.33 L45.95 45.27 L46.15 42.15 L45.83 37.17 L44.85 32.28 L43.25 27.55 L41.04 23.08 L38.27 18.93 L34.98 15.18 L31.23 11.88 L27.08 9.11 L22.60 6.90 L17.87 5.30 L12.98 4.33 L8.00 4.00'
+
+/** Seconds for one full descent: the layer's life, fade in and fade out. */
+const RECURSION_CYCLE = 8.6
+
+/** Layers in flight. Two, half a cycle apart, so one is always arriving. */
+const LAYER_COUNT = 2
+
+/**
+ * Arms per layer, stepped by the golden angle (137.508°) so successive arms
+ * never stack. The two layers open different rosettes.
+ */
+const ARM_SETS = [[0, 137.508], [0, 137.508, 275.016]] as const
+
+/** Ink per arm: the first arm leads, the rest fall away geometrically. */
+const ARM_INK = [1, 0.6, 0.44, 0.32] as const
+
+/** Growth per descent, as a fraction of the figure. Rolled fresh each pass. */
+const GROWTH_MIN = 0.026
+const GROWTH_MAX = 0.084
+
+/** Degrees turned per descent, rolled fresh each pass (never the same twice). */
+const TURN_MIN = 300
+const TURN_MAX = 624
+
+/** Share of the cycle spent dissolving in or out. */
+const FADE = 0.1
+
+/** One layer's live state, integrated frame by frame — never re-seeded. */
+interface Descent {
+  el: SVGGElement
+  lattice: SVGGElement
+  /** Position in the current descent, 0 → 1. */
+  t: number
+  /** Accumulated rotation, degrees. Integrated so nothing ever snaps. */
+  angle: number
+  /** Spin direction, degrees per cycle. */
+  dir: number
+  /** Degrees this descent will turn. */
+  turn: number
+  /** How much this descent grows. */
+  growth: number
+  /** The traced strokes of this layer. */
+  paths: SVGPathElement[]
+}
+
+/**
+ * Owner-local hero mark: a golden-section spiral laid over the Fibonacci
+ * squares that generate it (8/5/3/2/1/1 — consecutive φ terms), locked up
+ * with an infinity glyph. The lattice and spiral run as two recursion layers
+ * that zoom by √φ and dissolve, so the construction keeps falling into
+ * itself. The infinity is a live particle stream — dots ride
+ * the loop on golden-ratio spacing, π-stepped paces and φ-decayed swings, so
+ * the trail keeps re-forming instead of marching in lockstep. Ink and glow
+ * ride the matrix-rain hue sweep; the pointer tightens the pace and the
+ * wobble. Decorative — hidden from the accessibility tree; reduced motion
+ * lays the swarm out still.
+ * @param props.hovering - driven by the hitbox parent's pointer state.
+ * @returns the mark svg element.
+ */
+function HeroPhiMark({ hovering }: { hovering: boolean }) {
+  const trackRef = useRef<SVGPathElement>(null)
+  const swarmRef = useRef<SVGGElement>(null)
+  /** Pointer state read from the animation loop without re-arming it. */
+  const hoveringRef = useRef(hovering)
+  hoveringRef.current = hovering
+  /** Eased 0→1 hover boost, so the swarm accelerates instead of snapping. */
+  const boostRef = useRef(0)
+  /** Recursion layers, in document order. */
+  const layerRefs = useRef<Array<SVGGElement | null>>([])
+  /** Their counter-rotating lattice groups, same indexes. */
+  const latticeRefs = useRef<Array<SVGGElement | null>>([])
+
+  useEffect(() => {
+    const track = trackRef.current
+    const swarm = swarmRef.current
+    if (track === null || swarm === null) return
+    const total = track.getTotalLength()
+    if (!(total > 0)) return
+
+    const NS = 'http://www.w3.org/2000/svg'
+    const swarmSeeds = Array.from({ length: PARTICLE_COUNT }, (_, i) => {
+      const dot = document.createElementNS(NS, 'circle')
+      dot.setAttribute('fill', 'currentColor')
+      dot.setAttribute('r', (0.34 + 0.86 / Math.pow(PHI, i % 6)).toFixed(2))
+      swarm.appendChild(dot)
+      return {
+        dot,
+        /** Golden-ratio stride: neighbours land far apart on the loop. */
+        lane: (i / PHI) % 1,
+        /** π-stepped pace, signed so a few dots drift backwards. */
+        speed: 0.03 + 0.022 * Math.sin((i * Math.PI) / PHI),
+        /** φ-decayed sideways swing. */
+        swing: 0.45 + 0.85 / Math.pow(PHI, (i * 3) % 7),
+        /** Per-dot breathing rate and phase. */
+        freq: 0.45 + 0.4 * Math.sin(i / PHI),
+        phase: i * Math.PI * 0.7071,
+      }
+    })
+
+    const place = (seconds: number) => {
+      const boost = boostRef.current
+      for (const seed of swarmSeeds) {
+        const raw = seed.lane + seconds * seed.speed * (1 + boost * 1.7)
+        const u = ((raw % 1) + 1) % 1
+        const at = u * total
+        const here = track.getPointAtLength(at)
+        const ahead = track.getPointAtLength(Math.min(total, at + 0.6))
+        const behind = track.getPointAtLength(Math.max(0, at - 0.6))
+        const dx = ahead.x - behind.x
+        const dy = ahead.y - behind.y
+        const norm = Math.hypot(dx, dy) || 1
+        const wave = Math.sin(seconds * seed.freq * Math.PI * 2 + seed.phase)
+        const offset = wave * seed.swing * (1 + boost * 1.5)
+        seed.dot.setAttribute('cx', (here.x - (dy / norm) * offset).toFixed(2))
+        seed.dot.setAttribute('cy', (here.y + (dx / norm) * offset).toFixed(2))
+        seed.dot.setAttribute('opacity', (0.24 + 0.66 * (0.5 + 0.5 * wave)).toFixed(2))
+      }
+    }
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      place(0)
+      return () => { swarm.replaceChildren() }
+    }
+
+    const started = performance.now()
+    let last = started
+    let frame = 0
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      boostRef.current += ((hoveringRef.current ? 1 : 0) - boostRef.current) * Math.min(1, dt * 6)
+      place((now - started) / 1000)
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(frame)
+      swarm.replaceChildren()
+    }
+  }, [])
+
+
+  useEffect(() => {
+    const descents: Descent[] = []
+    for (let i = 0; i < LAYER_COUNT; i += 1) {
+      const el = layerRefs.current[i]
+      const lattice = latticeRefs.current[i]
+      if (!el || !lattice) return
+      descents.push({
+        el,
+        lattice,
+        t: i / LAYER_COUNT,
+        angle: i * 180,
+        dir: i % 2 === 0 ? 1 : -1,
+        turn: (TURN_MIN + TURN_MAX) / 2,
+        growth: (GROWTH_MIN + GROWTH_MAX) / 2,
+        paths: [...el.querySelectorAll<SVGPathElement>('[data-spiral]')],
+      })
+    }
+
+    /** Paint one layer at its current position. */
+    const paint = (d: Descent) => {
+      const scale = 1 + d.growth * d.t
+      d.el.style.transform = `rotate(${d.angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`
+      // Triangular envelope: full through the middle, gone at both ends, so a
+      // reset always happens while the layer is invisible.
+      d.el.style.opacity = Math.max(0, Math.min(1, d.t, 1 - d.t) / FADE).toFixed(3)
+      // Cancel the spin on the lattice: the squares stay upright and nested.
+      d.lattice.style.transform = `rotate(${(-d.angle).toFixed(2)}deg)`
+      // The spiral draws itself in over the first two thirds of the fade-in and
+      // holds, so the arm arrives finished and then leaves with its layer.
+      const trace = Math.min(1, d.t / 0.065)
+      for (const path of d.paths) {
+        path.style.strokeDashoffset = (1 - trace).toFixed(3)
+        path.style.opacity = trace > 0 ? '1' : '0'
+      }
+    }
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const d of descents) {
+        d.t = 0.5
+        paint(d)
+      }
+      return
+    }
+
+    let last = performance.now()
+    let frame = 0
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      const pace = 1 + boostRef.current * 0.5
+      for (const d of descents) {
+        d.t += (dt / RECURSION_CYCLE) * pace
+        if (d.t >= 1) {
+          d.t -= 1
+          // A different descent each time: new turn, new growth, new spin.
+          d.turn = TURN_MIN + Math.random() * (TURN_MAX - TURN_MIN)
+          d.growth = GROWTH_MIN + Math.random() * (GROWTH_MAX - GROWTH_MIN)
+          d.dir = Math.random() < 0.5 ? -1 : 1
+        }
+        d.angle += d.dir * d.turn * (dt / RECURSION_CYCLE) * pace
+        paint(d)
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => { cancelAnimationFrame(frame) }
+  }, [])
+
   return (
     <svg
-      className={css.fish}
-      width={34}
-      height={(34 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-      viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
+      className={css.mark}
+      width={200}
+      height={152}
+      viewBox="4 0 100 76"
       fill="none"
       aria-hidden="true"
+      data-hovering={hovering || undefined}
     >
-      <path d={FISH_LOGO_PATH} fill="currentColor">
-        {hovering && (
-          <animate
-            attributeName="d"
-            values={`${FISH_LOGO_PATH};${HERO_SWIM_UP_PATH};${FISH_LOGO_PATH};${HERO_SWIM_DOWN_PATH};${FISH_LOGO_PATH}`}
-            keyTimes="0;0.35;0.55;0.75;1"
-            calcMode="spline"
-            keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"
-            dur="1.6s"
-            repeatCount="indefinite"
-          />
-        )}
-      </path>
+      <defs>
+        <radialGradient id="dsh-hero-eye">
+          <stop offset="0" stopColor="currentColor" stopOpacity="0.5" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {/* Two descents, half a cycle apart, driven from one clock: each zooms
+          about the spiral's eye while it turns a full revolution, and dissolves
+          as its twin arrives. Nothing is re-seeded mid-flight, so the recursion
+          flows instead of stepping. */}
+      {ARM_SETS.map((arms, layer) => (
+        <g
+          key={layer}
+          ref={(el) => { layerRefs.current[layer] = el }}
+          className={css.recursion}
+          data-layer={layer === 0 ? 'leader' : 'follower'}
+        >
+          {arms.map((angle, arm) => (
+            <g key={angle} transform={`rotate(${angle} 17.542 51.693)`} opacity={ARM_INK[arm]}>
+              {/* The bloom under the traced stroke. */}
+              <path className={css.spiralHalo} d={SPIRAL_D} />
+              <path className={css.spiral} data-spiral pathLength={1} d={SPIRAL_D} />
+            </g>
+          ))}
+          {/* Drawn over the arms: the squares are the construction, so they
+              stay readable instead of drowning in the bloom. */}
+          {/* The Fibonacci squares the arms wind through: each is the next
+              shorter term of the series, so the scaffold is the construction. */}
+          <g ref={(el) => { latticeRefs.current[layer] = el }} className={css.latticeSpin}>
+            <g className={css.lattice}>
+              <rect x="17.54" y="46.92" width="4.77" height="4.77" />
+              <rect x="17.54" y="42.15" width="4.77" height="4.77" />
+              <rect x="8" y="42.15" width="9.54" height="9.54" />
+              <rect x="8" y="51.69" width="14.31" height="14.31" />
+              <rect x="22.31" y="42.15" width="23.85" height="23.85" />
+              <rect x="8" y="4" width="38.15" height="38.15" />
+            </g>
+          </g>
+        </g>
+      ))}
+      {/* The eye the arms wind out of. */}
+      <circle className={css.eye} cx="17.542" cy="51.693" r="4.6" fill="url(#dsh-hero-eye)" />
+      <g className={css.infinity}>
+        {/* Faint track keeps the loop readable under the stream. */}
+        <path ref={trackRef} className={css.infinityTrack} d={INFINITY_D} />
+        <g ref={swarmRef} className={css.swarm} />
+      </g>
     </svg>
   )
 }
@@ -135,7 +367,8 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
     <div className={css.root}>
       <div className={css.stack}>
         <div className={css.headline}>
-          {/* figma 34:10412: fish 34×25 leading the headline, gap 10. */}
+          {/* Owner-local hero: the mark carries the whole lockup, the plaque
+              rides its right shoulder. No headline text. */}
           <span
             className={css.fishHitbox}
             onMouseEnter={() => {
@@ -145,13 +378,11 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
             }}
             onMouseLeave={() => { setHovering(false) }}
           >
-            {renderSlot('conversation.hero.brand.mark', { size: 34, className: css.fish }, {
-              fallback: <HeroFish hovering={hovering} />,
+            {renderSlot('conversation.hero.brand.mark', { size: 200, className: css.mark }, {
+              fallback: <HeroPhiMark hovering={hovering} />,
             })}
           </span>
           <span className={css.titleGroup}>
-            {/* Own element: keeps the headline text addressable apart from the badge. */}
-            <span>{t('hero.headline')}</span>
             <span className={css.previewBadge}>{t('hero.preview')}</span>
           </span>
         </div>

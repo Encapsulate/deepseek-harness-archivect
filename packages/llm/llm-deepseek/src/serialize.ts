@@ -157,7 +157,7 @@ export function serialize(
     ...options.temperature === undefined ? {} : { temperature: options.temperature },
     ...typeof options.samplingParams?.top_p === 'number' ? { top_p: options.samplingParams.top_p } : {},
     ...options.stop === undefined ? {} : { stop_sequences: options.stop },
-    ...options.tools === undefined ? {} : {
+    ...options.tools === undefined || options.tools.length === 0 ? {} : {
       tools: options.tools.map(tool => ({
         name: tool.name,
         description: tool.description,

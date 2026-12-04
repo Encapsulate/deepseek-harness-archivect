@@ -1035,8 +1035,8 @@ export function WorkspaceBrowser({
       return
     }
     setRevealSessionId(sessionId)
-    setQuery('')
-    setSearchExpanded(false)
+    // Keep the query and the results in place: opening a hit and coming back
+    // must not cost the user their search. Escape or the clear button empties it.
     open(sessionId)
   }
   const acknowledgeSessionReveal = (sessionId: SessionId): void => {

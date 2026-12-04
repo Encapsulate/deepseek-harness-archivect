@@ -90,6 +90,7 @@ describe('installModelSelection()', () => {
       provider: 'alpha',
       model: 'a1',
       reasoningEffort: ReasoningEffortId('high'),
+      maxTokens: 16_384,
     }
     expect((await ctx.systemPrompt.assemble()).variables).toMatchObject({ provider: 'alpha', model: 'a1' })
     selection.current = { provider: 'beta', model: 'b1' }
@@ -99,6 +100,7 @@ describe('installModelSelection()', () => {
       provider: 'alpha',
       model: 'a1',
       reasoningEffort: ReasoningEffortId('high'),
+      maxTokens: 16_384,
       temperature: 0.2,
     })
 

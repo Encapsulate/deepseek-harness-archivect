@@ -105,6 +105,12 @@ interface SessionHandle extends AsyncDisposable {
 
 `session/event` 是一个*同步*通知；挂载的后端按会话 id 把它路由进活跃写句柄的有界 write-behind 窗口，而不阻塞生产方（后端一次性安装这些监听器，因为持久化已保证每个 id 只有一个活跃写句柄）。第一个待处理事件会开启固定的内部批处理窗口，后续事件会加入但不会重置其截止时间。窗口到期后会通过该会话的写句柄启动一次持久化 `append`；该次写入期间接纳的事件会获得自己的截止时间，并形成后续批次。`session/flush` 会取消等待并排空至完全停稳，因此循环仍将其用作在领取下一个普通轮次之前的顺序与错误观察检查点。后台写入被拒绝时会按序保留对应事件、暂停自动路径，并通过 logger 报告；下一次显式 flush 会重试，并向其调用方响亮地拒绝。`session/disposed` 会执行同样的最终排空并关闭句柄，而 `close()` 本身会经由仍然打开的存储排空已路由的缓冲，因此后端 teardown 的关闭清扫不丢任何数据。该窗口只限制有意的批处理等待，不限制事件循环调度或后端完成持久化的延迟。
 
+## 永久删除
+
+`delete(id)` 会彻底移除该会话的产物：后端用与 `open` 相同的方式定位会话，然后删掉整个按会话划分的目录，于是所有格式代际与会话本地文件一并消失。归档是注册表集合层面的操作，不触碰存储；删除是物理的且没有恢复路径，这正是 Session Controller 必须先释放其所属 Agent 的原因。会话不存在不算错误——重复删除，或与另一个删除者竞争失败，都解析为 `false`。
+
+写所有权仍是调用方的事：即便另一个进程仍持有该会话，后端也照样删除，而那个所有者之后的 append 会落进重建出来的目录。只有 Session Controller 自身的释放才能保证句柄已排空并关闭。
+
 ## 崩溃恢复保留被中断的轮次
 
 一个在轮次中途崩溃的日志以打开的 `turn/start` 而无 `turn/end` 结束。持久化**不会**截断或修复它：在长周期任务中，单个轮次可能非常庞大（许多步骤、大量工具输出），而这些事件在崩溃前已被持久追加。它返回物理上有效的连续日志；只有撕裂物理尾部——属于一次从未完成的 append——中不完整的碎片会被丢弃：从中恢复的完整记录（JSONL 后端会部分解码撕裂的 Zstandard 帧）由写路径在句柄的第一次新 append 之前持久重写。修复是读方的职责：resume（agent-loop）通过其写句柄读取已存储的日志，计算 `interruptedTurnClosers`——缺失的工具错误、任何未闭合的 `step/end`，以及一个合成的 `turn/end { reason: { kind: 'interrupted' } }`——并在发布 Session 之前把它们作为普通批次通过同一句柄追加。`interrupted` 是唯一一个不由循环发出的 `TurnEndReason`（见 [session.md](session.zh.md#why-a-turn-ended-turnendreasonmap)）。
@@ -408,6 +414,16 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
  * @returns one snapshot per stored session.
  */
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+/**
+ * Permanently remove one stored session and every artifact the backend owns
+ * for it. A session that does not exist is not an error, so a repeated delete
+ * (or a lost race with another deleter) resolves `false`.
+ * @param id - the stored session to remove.
+ * @param options - optional cancellation.
+ * @returns whether an artifact existed and was removed.
+ */
+abstract delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<boolean>
 ```
 
 Types: [SessionId](core.zh.md)

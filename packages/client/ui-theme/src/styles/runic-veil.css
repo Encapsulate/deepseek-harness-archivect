@@ -4,7 +4,7 @@
 .dsh-sidebar-runic-field {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -13,14 +13,94 @@
 
 .dsh-runic-field {
   opacity: 0.22;
+  display: block;
+}
+
+/* Keep the decoration behind the application surfaces.  It must never paint
+   over conversation bubbles, the composer, or other interactive UI. */
+body:not([data-ds-dark-theme]) .dsh-runic-field,
+body:not([data-ds-dark-theme]) .dsh-sidebar-runic-field {
+  z-index: 1;
+  mix-blend-mode: normal;
+}
+
+body:not([data-ds-dark-theme]) .dsh-runic-field {
+  opacity: 0.22;
+  z-index: 1;
+}
+
+body:not([data-ds-dark-theme]) .dsh-sidebar-runic-field {
+  z-index: 2;
+}
+
+body:not([data-ds-dark-theme]) .dsh-sidebar-runic-field {
+  opacity: 0.18;
+  z-index: 2;
 }
 
 [data-sidebar-column] {
   position: relative;
+  z-index: 1;
+}
+
+[data-app-frame] > :not(.dsh-runic-field):not(.dsh-sidebar-runic-field) {
+  position: relative;
+  z-index: 1;
 }
 
 .dsh-sidebar-runic-field {
-  opacity: 0.04;
+  display: block;
+  z-index: 2;
+  opacity: 0.18;
+}
+
+[data-center-column] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-center-column] > :not(.dsh-runic-field) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Narrow viewports (phones, landscape phones, small tablets): the field ties
+   the panel it backs at z-index 1 and wins the tie on DOM order, so it paints
+   over the composer card and the hero plaque — the rain reads straight through
+   the placeholder text. Dropping the field a plane puts the whole panel above
+   it while the field still shows through every transparent surface, and unlike
+   a per-element lift it survives the panel's own stacking contexts (the scroll
+   body caps anything raised inside it). */
+@media (max-width: 1024px) {
+  body:not([data-ds-dark-theme]) .dsh-runic-field,
+  body:not([data-ds-dark-theme]) .dsh-sidebar-runic-field,
+  body .dsh-runic-field,
+  body .dsh-sidebar-runic-field {
+    z-index: 0;
+  }
+
+  /* Same glyph pitch squeezed into a fraction of the width: at full strength
+     the field stops being texture and starts being noise over the hero art and
+     the composer card, so narrow viewports pull it back to a backdrop. The overlay
+     component writes opacity inline from the appearance slider, so a plain
+     declaration never bites — these have to win outright. */
+  body .dsh-runic-field {
+    opacity: 0.27 !important;
+  }
+
+  body:not([data-ds-dark-theme]) .dsh-runic-field {
+    opacity: 0.085 !important;
+  }
+
+  /* The sidebar field draws inside the column, so it lands on the compact rail
+     too, where 56px of glyphs sit under bare 20px icons. Fainter still. */
+  body .dsh-sidebar-runic-field {
+    opacity: 0.17 !important;
+  }
+
+  body:not([data-ds-dark-theme]) .dsh-sidebar-runic-field {
+    opacity: 0.045 !important;
+  }
 }
 
 body[data-ds-dark-theme] {

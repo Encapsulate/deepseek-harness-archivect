@@ -329,3 +329,145 @@
   height: 12px;
   color: var(--dsw-alias-menu-icon);
 }
+
+.settingsPane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(300px, calc(100vw - 48px));
+  padding: 7px;
+}
+
+.settingGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settingTitle {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settingChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.contextSlider {
+  width: 100%;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+.contextSliderLabels {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+}
+
+.settingChip {
+  min-width: 48px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settingChip:hover:not(:disabled),
+.settingChip:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.settingChipSelected {
+  border-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-primary);
+}
+
+.settingChip:disabled:not(.settingChipSelected) {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.settingValue {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 28px;
+}
+
+.settingDetail {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.settingAction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settingAction:hover,
+.settingAction:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.settingAction:disabled {
+  cursor: progress;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.settingActionLabel {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.settingsNote {
+  max-width: 300px;
+  color: var(--dsw-alias-label-caption);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* Favorite marker: a filled star leads the row and the trigger, so a starred
+ * model is identifiable at a glance without opening the menu. */
+.modelStar,
+.triggerStar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 12px;
+  color: var(--dsw-alias-state-warning-primary, #e8a33d);
+}
+
+.modelStar {
+  margin-right: -2px;
+}
+
+/* Starred rows keep a faint wash so the star reads as state, not decoration. */
+.option[data-starred] {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+

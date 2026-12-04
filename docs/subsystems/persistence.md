@@ -105,6 +105,12 @@ A created session is observable in this process from the moment `create` resolve
 
 `session/event` is a *synchronous* notification; the mounted backend routes it by session id into the active write handle's bounded write-behind window without blocking the producer (the backend installs these listeners once, because persistence already enforces one active write handle per id). The first pending event starts a fixed internal batching window, and later events join without resetting its deadline. Expiry starts one durable `append` through the session's write handle; events admitted during that write receive their own deadline and form a follow-up batch. `session/flush` cancels the wait and drains through quiescence, so the loop still uses it as the ordering and error-observation checkpoint before claiming the next ordinary turn. A rejected background write retains its events in order, pauses the automatic path, and is reported through the logger; the next explicit flush retries and rejects loudly to its caller. `session/disposed` performs the same final drain and closes the handle, and `close()` itself drains the routed buffer through the still-open storage, so backend teardown's close sweep loses nothing. The window bounds only intentional batching wait, not event-loop scheduling or backend durability latency.
 
+## Permanent deletion
+
+`delete(id)` removes the session's artifacts for good: the backend locates the session the same way `open` does, then removes the whole per-session directory, so every format generation and session-local file goes with it. Archiving is a registry-set operation that leaves storage untouched; deletion is physical and has no restore path, which is why the Session Controller releases the owning Agent first. A missing session is not an error — a repeated delete, or a lost race with another deleter, resolves `false`.
+
+Write ownership stays the caller's concern: the backend happily removes a session another process still holds open, and that owner's later appends land in a recreated directory. Only the Session Controller's own release guarantees a drained, closed handle.
+
 ## Crash recovery preserves an interrupted turn
 
 A log crashed mid-turn ends with an open `turn/start` and no `turn/end`. Persistence does **not** truncate or repair it — a single turn can be huge in a long-horizon task (many steps, large tool output), and those events were durably appended before the crash. It returns the physically valid contiguous log; only the incomplete fragment of a torn physical tail, belonging to an append that never resolved, is discarded — complete records recovered from it (the JSONL backend partially decodes a torn Zstandard frame) are durably rewritten by the write path before the handle's first new append. Repair is the reader's job: resume (agent-loop) reads the stored log through its write handle, computes `interruptedTurnClosers` — missing tool errors, any open `step/end`, and a synthetic `turn/end { reason: { kind: 'interrupted' } }` — and appends them through the same handle as an ordinary batch before publishing the Session. `interrupted` is the one `TurnEndReason` no loop emits (see [session.md](session.md#why-a-turn-ended-turnendreasonmap)).
@@ -408,6 +414,16 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
  * @returns one snapshot per stored session.
  */
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+/**
+ * Permanently remove one stored session and every artifact the backend owns
+ * for it. A session that does not exist is not an error, so a repeated delete
+ * (or a lost race with another deleter) resolves `false`.
+ * @param id - the stored session to remove.
+ * @param options - optional cancellation.
+ * @returns whether an artifact existed and was removed.
+ */
+abstract delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<boolean>
 ```
 
 Types: [SessionId](core.md)

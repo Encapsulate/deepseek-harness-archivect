@@ -32,9 +32,14 @@ export type AppFrameProps =
   & PropsStore<ReturnType<typeof createLayoutStore>>
   & PropsLocale<'common'>
 
+/** Frame widths at which the sidebar stops taking a track and floats instead. */
+const PHONE_SIDEBAR_OVERLAY = 700
+const PHONE_SIDEBAR_MAX = 320
+const PHONE_SIDEBAR_RATIO = 0.86
+
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode }) {
-  return <div className={css.centerCol}>{props.children}</div>
+  return <div className={css.centerCol} data-center-column>{props.children}</div>
 }
 
 /** Subscribe to the main key without subscribing the column frame to each panel id. */
@@ -160,13 +165,29 @@ export function AppFrame({
 
   const narrow = viewport < SIDEBAR_AUTO_COLLAPSE
   const sidebarCollapsed = narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0
+  const phone = viewport < PHONE_SIDEBAR_OVERLAY
+  // A phone has no room for a sidebar track: reserving one left the centre at
+  // ~145px and stacked the composer into a vertical sliver. Below this width
+  // the expanded sidebar floats over the centre instead, at a usable width,
+  // with a scrim that closes it.
+  const overlaySidebar = narrow && !sidebarCollapsed && phone
+  const overlaySidebarWidth = Math.min(PHONE_SIDEBAR_MAX, Math.round(viewport * PHONE_SIDEBAR_RATIO))
   // The compact rail is useful on tablets, but expensive on phone-width
-  // screens. Keep it by default and provide a persistent, touch-sized way to
-  // tuck it away without changing the durable sidebar preference.
-  const [mobileSidebarHidden, setMobileSidebarHidden] = useState(false)
+  // screens: 56px of a 360px viewport is a sixth of every line of text. Phones
+  // therefore start with it tucked away, and the header toggle brings it back.
+  // The durable sidebar preference is untouched either way.
+  const [mobileSidebarHidden, setMobileSidebarHidden] = useState(phone)
+  const wasPhone = useRef(phone)
   useEffect(() => {
-    if (!narrow) setMobileSidebarHidden(false)
-  }, [narrow])
+    if (!narrow) {
+      wasPhone.current = false
+      setMobileSidebarHidden(false)
+      return
+    }
+    if (wasPhone.current === phone) return
+    wasPhone.current = phone
+    setMobileSidebarHidden(phone)
+  }, [narrow, phone])
   const sidebarPreference = sidebarCollapsed
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
@@ -250,8 +271,8 @@ export function AppFrame({
   const rightbarMax = cols.rightbar === 0 ? 0 : clampWidth(rightbarPreference, RIGHTBAR_MIN, viewport * RIGHTBAR_MAX_RATIO)
   const sidebar = useMemo(() => renderSlot('sidebar', {
     collapsed: sidebarCollapsed,
-    width: cols.sidebar,
-  }), [renderSlot, sidebarCollapsed, cols.sidebar])
+    width: overlaySidebar ? overlaySidebarWidth : cols.sidebar,
+  }), [renderSlot, sidebarCollapsed, cols.sidebar, overlaySidebar, overlaySidebarWidth])
   const main = useMemo(() => (
     <MainPanel usePanelInfo={usePanelInfo} renderSlot={renderSlot} />
   ), [usePanelInfo, renderSlot])
@@ -272,10 +293,23 @@ export function AppFrame({
       style={{
         ...(document.documentElement.hasAttribute('data-windows-titlebar')
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
-        gridTemplateColumns:
-          `${renderedSidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
+        // With the rail tucked away the restore toggle floats in the corner the
+        // window chrome would use: publish the same clearance so panel headers
+        // start after it instead of under it. The auto-collapse keeps the bare
+        // rail up to 976px, where the toggle parks just right of it and would
+        // otherwise sit on the title, so the collapsed condition covers both.
+        // macOS keeps its own value.
+        ...(narrow && sidebarCollapsed && !darwin
+          ? { '--dsh-frame-leading-clearance': '60px' } : {}),
+        // The overlay sidebar is absolutely positioned, so it leaves the grid:
+        // the centre takes the whole first track and the right column keeps a
+        // zero-width second track.
+        gridTemplateColumns: overlaySidebar
+          ? 'minmax(0px, 1fr) 0px'
+          : `${renderedSidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
       }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
+      data-sidebar-overlay={overlaySidebar || undefined}
       data-mobile-sidebar-hidden={mobileSidebarHidden || undefined}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
@@ -288,7 +322,14 @@ export function AppFrame({
         useSessions={useSessions}
         usePanelInfo={usePanelInfo}
       />
-      <div className={css.sidebarCol} data-sidebar-column>
+      {overlaySidebar && (
+        <div className={css.sidebarScrim} data-sidebar-scrim onClick={() => actions.toggleSidebar()} />
+      )}
+      <div
+        className={css.sidebarCol}
+        data-sidebar-column
+        style={overlaySidebar ? { width: `${overlaySidebarWidth}px` } : undefined}
+      >
         {sidebar}
       </div>
       <>
@@ -321,7 +362,7 @@ export function AppFrame({
         </button>
       )}
       {/* The collapsed rail is fixed-width: no resize handle while closed. */}
-      {!sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!sidebarCollapsed && !overlaySidebar && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
       {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
         <DragHandle side="rightbar" left={viewport - normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}

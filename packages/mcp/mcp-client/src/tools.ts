@@ -192,6 +192,71 @@ function supportedOutputSchema(candidate: unknown): JsonSchemaNode | undefined {
   }
 }
 
+const SUPPORTED_SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'])
+
+/**
+ * Project an MCP server's input schema onto the enforced Harness subset.
+ *
+ * MCP servers commonly publish full JSON Schema (for example `$schema`,
+ * `minimum`, `minLength`, and schema-valued `additionalProperties`). Those
+ * constraints are useful server-side, but the Harness ToolRuntime deliberately
+ * accepts a smaller executable subset. Keep the structural contract the model
+ * needs and drop constraints that the upstream MCP server will still enforce
+ * when the tool is called.
+ */
+function supportedInputSchema(candidate: unknown): JsonSchemaNode & Record<string, unknown> {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return {}
+  const source = candidate as Record<string, unknown>
+
+  if (Array.isArray(source.oneOf) && source.oneOf.length >= 2) {
+    return {
+      oneOf: source.oneOf.map(branch => supportedInputSchema(branch)),
+      ...(typeof source.description === 'string' ? { description: source.description } : {}),
+      ...(typeof source.title === 'string' ? { title: source.title } : {}),
+    }
+  }
+
+  const inferredType = typeof source.type === 'string' && SUPPORTED_SCHEMA_TYPES.has(source.type)
+    ? source.type
+    : typeof source.properties === 'object' && source.properties !== null && !Array.isArray(source.properties)
+      ? 'object'
+      : source.items !== undefined ? 'array' : undefined
+  if (inferredType === undefined) return {}
+
+  const normalized: Record<string, unknown> = { type: inferredType }
+  if (typeof source.description === 'string') normalized.description = source.description
+  if (typeof source.title === 'string') normalized.title = source.title
+
+  if (inferredType === 'object') {
+    const rawProperties = typeof source.properties === 'object' && source.properties !== null && !Array.isArray(source.properties)
+      ? source.properties as Record<string, unknown>
+      : {}
+    normalized.properties = Object.fromEntries(
+      Object.entries(rawProperties).map(([key, value]) => [key, supportedInputSchema(value)]),
+    )
+    if (Array.isArray(source.required)) {
+      normalized.required = source.required.filter(
+        (key): key is string => typeof key === 'string' && Object.hasOwn(rawProperties, key),
+      )
+    }
+    if (typeof source.additionalProperties === 'boolean') normalized.additionalProperties = source.additionalProperties
+    else if (source.additionalProperties !== undefined) normalized.additionalProperties = true
+  } else if (inferredType === 'array' && source.items !== undefined) {
+    normalized.items = supportedInputSchema(source.items)
+  } else if (!['object', 'array'].includes(inferredType)) {
+    if (Array.isArray(source.enum)) normalized.enum = source.enum
+    if (Object.hasOwn(source, 'const')) normalized.const = source.const
+  }
+
+  try {
+    assertSupportedJsonSchema(normalized)
+    return normalized as JsonSchemaNode & Record<string, unknown>
+  } catch {
+    // Retain the type even when an optional literal constraint is malformed.
+    return { type: inferredType as NonNullable<JsonSchemaNode['type']> }
+  }
+}
+
 /** One upstream MCP tool and the callback that obtains its raw protocol result. */
 export interface McpToolDefinitionOptions {
   /** ToolRuntime name presented to the model. */
@@ -231,7 +296,7 @@ export function createMcpToolDefinition(
   return {
     name,
     description,
-    parameters: inputSchema,
+    parameters: supportedInputSchema(inputSchema),
     output: createOutput(rawName, supportedOutputSchema(options.outputSchema)),
     execute: createExecutor(ctx, options, projections),
     projectContent(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>) {

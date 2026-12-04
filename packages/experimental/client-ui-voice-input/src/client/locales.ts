@@ -6,6 +6,11 @@ export const NS = 'voice-input'
 /** Chinese dictionary and key source. */
 export const zh = {
   dictate: '听写',
+  liveOn: '开启实时语音（朗读回复并自动续听）',
+  liveOff: '关闭实时语音',
+  liveHint: '回复会自动朗读，说完自动发送并继续收听。',
+  liveHintOff: '只把说的话转成文字，不朗读回复。',
+  sensitivity: '麦克风灵敏度',
   'setupPrompt.title': '使用语音输入前需要安装',
   'setupPrompt.body': '语音输入插件已开启。首次使用需要在本机下载并准备识别模型，请前往插件详情页查看空间、内存和时间说明，再开始安装。',
   'setupPrompt.later': '稍后',
@@ -102,6 +107,11 @@ export type VoiceKey = keyof typeof zh
 /** English dictionary with the same complete key set. */
 export const en: Record<VoiceKey, string> = {
   dictate: 'Dictate',
+  liveOn: 'Start live voice (speak replies, keep listening)',
+  liveOff: 'Stop live voice',
+  liveHint: 'Replies are spoken, then sent and listening resumes.',
+  liveHintOff: 'Dictation only — replies stay silent.',
+  sensitivity: 'Microphone sensitivity',
   'setupPrompt.title': 'Set up voice input before recording',
   'setupPrompt.body': 'Voice input is enabled. First use requires downloading and preparing local recognition models. Open the plugin details to review disk space, memory and time estimates before starting setup.',
   'setupPrompt.later': 'Later',

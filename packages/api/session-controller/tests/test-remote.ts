@@ -19,6 +19,7 @@ import {
   type SessionHandle,
   type SessionHandleReadOptions,
   type SessionPersistenceListOptions,
+  type SessionPersistenceDeleteOptions,
   type SessionPersistenceOpenOptions,
   type SessionPersistenceSnapshot,
   type SessionPersistenceStatOptions,
@@ -137,6 +138,10 @@ type LegacyTestPersistence = Record<string, unknown> & {
     access: SessionAccess,
     options?: SessionPersistenceOpenOptions,
   ) => Promise<SessionHandle>
+  readonly delete?: (
+    sessionId: SessionId,
+    options?: SessionPersistenceDeleteOptions,
+  ) => Promise<boolean>
 }
 
 /** One immutable read handle over a double's inspected header and events. */
@@ -209,6 +214,15 @@ export function testSessionPersistence(
       const inspection = await persistence.inspect?.(sessionId, options?.signal)
       if (inspection === undefined) throw new SessionPersistenceNotFoundError(sessionId)
       return testReadHandle(sessionId, inspection)
+    }
+  }
+  if (persistence.delete === undefined) {
+    adapted.delete = async (
+      sessionId: SessionId,
+      options?: SessionPersistenceDeleteOptions,
+    ): Promise<boolean> => {
+      options?.signal?.throwIfAborted()
+      return (await listHeaders(options?.signal)).some(listed => listed.id === sessionId)
     }
   }
   return adapted

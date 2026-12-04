@@ -10,6 +10,8 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AttachmentStore from '@deepseek-ai/dsh-attachment'
+import { CompactionEngine } from '@deepseek-ai/dsh-compaction'
+import type { CompactionAgentContext, CompactionResult, CompactionTrigger, ManualCompactAgentContext } from '@deepseek-ai/dsh-compaction'
 import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions, LlmCallConfig, LlmCallConfigAdapterDefaults, LlmModelInfo,
@@ -81,6 +83,28 @@ const REASONING: LlmModelReasoningInfo = {
     { id: ReasoningEffortId('max'), name: 'Max' },
   ],
   defaultEffort: ReasoningEffortId('high'),
+}
+
+class RecordingCompaction extends CompactionEngine {
+  readonly calls: string[] = []
+
+  compactIfNeeded(
+    _agent: CompactionAgentContext,
+    _trigger: CompactionTrigger,
+    _signal: AbortSignal,
+  ): Promise<CompactionResult | null> {
+    return Promise.resolve(null)
+  }
+
+  compactNow(agent: ManualCompactAgentContext): Promise<CompactionResult | null> {
+    this.calls.push(agent.session.snapshotEvents().some(event => event.type === 'model/selection'
+      && event.data.model === 'deepseek-reasoner') ? 'after-switch' : 'before-switch')
+    return Promise.resolve(null)
+  }
+
+  compactRegion(): Promise<CompactionResult> {
+    return Promise.reject(new Error('not used by this test'))
+  }
 }
 
 async function harness(logged?: {
@@ -500,11 +524,13 @@ describe('Web session model selection', () => {
       provider: 'deepseek-official',
       model: 'deepseek-reasoner',
       reasoningEffort: 'max',
+      maxTokens: 16_384,
     })))
     expect(selected.selected).toEqual({
       provider: 'deepseek-official',
       model: 'deepseek-reasoner',
       reasoningEffort: 'max',
+      maxTokens: 16_384,
     })
     await expect(agentEvents(ctx, agent).waterfall(
       'agent/request', { turn: 1, step: 0, signal }, () => Promise.resolve(seed),
@@ -518,6 +544,7 @@ describe('Web session model selection', () => {
       provider: 'deepseek-official',
       model: 'deepseek-reasoner',
       reasoningEffort: 'max',
+      maxTokens: 16_384,
     })
 
     const unsupported = await remote.selectModel(request({
@@ -560,7 +587,31 @@ describe('Web session model selection', () => {
       },
     })
     expect(currentSelection(ctx, sessionId))
-      .toEqual({ provider: 'deepseek-official', model: 'deepseek-reasoner', reasoningEffort: 'max' })
+      .toEqual({
+        provider: 'deepseek-official', model: 'deepseek-reasoner', reasoningEffort: 'max', maxTokens: 16_384,
+      })
+    await ctx.fiber.dispose()
+  })
+
+  it('compacts with the current route before installing a different model', async () => {
+    const { ctx, sessionId } = await harness()
+    await ctx.plugin(RecordingCompaction)
+    const remote = createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      cwd: '/tmp',
+    })
+
+    const switched = await remote.selectModel(request({
+      sessionId,
+      provider: 'deepseek-official',
+      model: 'deepseek-reasoner',
+    }))
+    if (!switched.ok) throw new Error(JSON.stringify(switched.error))
+
+    expect((ctx.compaction as RecordingCompaction).calls).toEqual(['before-switch'])
+    expect(currentSelection(ctx, sessionId)).toMatchObject({
+      provider: 'deepseek-official', model: 'deepseek-reasoner',
+    })
     await ctx.fiber.dispose()
   })
 

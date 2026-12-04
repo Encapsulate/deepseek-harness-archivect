@@ -8,6 +8,8 @@ import scrollbar from '../styles/scrollbar.css?inline'
 import gradientShadowText from '../styles/gradient-shadow-text.css?inline'
 import shiki from '../styles/shiki.css?inline'
 import runicVeil from '../styles/runic-veil.css?inline'
+import liveEdge from '../styles/live-edge.css?inline'
+import { installRunicField } from './runic-field.ts'
 
 const PLUGIN_ID = '@deepseek-ai/dsh-client-ui-theme'
 
@@ -21,6 +23,7 @@ const STYLES = [
   ['gradient-shadow-text.css', gradientShadowText],
   ['shiki.css', shiki],
   ['runic-veil.css', runicVeil],
+  ['live-edge.css', liveEdge],
 ] as const
 
 /**
@@ -39,4 +42,5 @@ export function installThemeStyles(ctx: Context): void {
       return () => { tag.remove() }
     }, `ui-theme: ${name} stylesheet`)
   }
+  installRunicField(ctx)
 }

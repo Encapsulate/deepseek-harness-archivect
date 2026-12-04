@@ -101,6 +101,8 @@ export interface ModelSelection {
   readonly provider: string
   readonly model: string
   readonly reasoningEffort?: string
+  /** Per-request output cap; omission follows the exact model route default. */
+  readonly maxTokens?: number
 }
 
 /** Host fold state for durable model selection. */
@@ -137,6 +139,10 @@ export interface ModelCatalogModel {
   readonly id: string
   readonly name: string
   readonly description?: string
+  /** Maximum combined input and output context advertised by this exact route. */
+  readonly contextWindow?: number
+  /** Default maximum output advertised by this exact route. */
+  readonly maxTokens?: number
   readonly reasoning?: ModelReasoning
 }
 
@@ -315,6 +321,17 @@ export interface SessionRenameRequest {
 export interface SessionRenameValue {
   readonly title: string
   readonly seq: number
+}
+
+/** Session deletion request. */
+export interface SessionDeleteRequest {
+  readonly sessionId: SessionId
+}
+
+/** Outcome of a permanent Session deletion. */
+export interface SessionDeleteValue {
+  /** Whether a stored log existed and was physically removed. */
+  readonly deleted: boolean
 }
 
 /** Session fork request. */

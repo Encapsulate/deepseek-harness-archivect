@@ -46,6 +46,10 @@ describe('Messages request conversion', () => {
     ])
   })
 
+  it('omits an empty tools array', () => {
+    expect(body([user()], { tools: [] })).not.toHaveProperty('tools')
+  })
+
   it('preserves the exact request with request-only text after durable tool results', () => {
     const prefix = [user(), assistant([call()]), result()]
     const input: RequestUserInput = { role: 'user', content: [{ type: 'text', text: 'review or summarize this input' }] }

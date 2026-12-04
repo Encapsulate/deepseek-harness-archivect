@@ -43,12 +43,26 @@ function classifyPiAiError(message: string): string {
   if (/\b(?:401|403)\b/.test(message)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
   if (/\b429\b|rate.?limit/i.test(message)) return 'RATE_LIMIT'
+  // A local engine's admission queue gave up waiting for a lane and rejected the
+  // request before any token was produced (`request_queue_timeout`, surfaced as
+  // "inference request expired while waiting for admission"). The same request
+  // succeeds once the busy lane drains, so this is a transient wait, not a
+  // malformed request -- checked ahead of the status/`400` branches because the
+  // rejection can arrive mid-stream as a bare message with no HTTP status.
+  if (/request_queue_timeout|expired while waiting for admission/i.test(message)) return 'TIMEOUT'
   // A rejected request body (gateway or provider size cap): resending the
   // same request cannot succeed, so it is invalid, not transient.
   if (/\b413\b|failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return 'INVALID_REQUEST'
   if (/\b400\b|invalid.?request/i.test(message)) return 'INVALID_REQUEST'
   if (/\b5\d\d\b/.test(message)) return 'SERVER'
   if (/\btime(?:d)?\s*out\b|timeout/i.test(message)) return 'TIMEOUT'
+  // Local OpenAI-compatible engines occasionally end a streamed tool call
+  // with incomplete or interleaved argument JSON.  A fresh completion can
+  // regenerate the call cleanly, so this is retryable rather than a fatal
+  // generic adapter error.
+  if (/unterminated string in json|unexpected end of json input|expected .* in json at position/i.test(message)) {
+    return 'MALFORMED_TOOL_CALL'
+  }
   // A stream truncated before the provider's terminal event: each pi-ai provider
   // throws its own wording when the wire closes mid-response without a terminal
   // event (`… stream ended before message_stop`, `… before a terminal response
@@ -65,6 +79,85 @@ function classifyPiAiError(message: string): string {
     return 'TRANSPORT'
   }
   return 'PI_AI_ERROR'
+}
+
+/**
+ * Tokens kept free below the engine-reported context on an overflow retry, so
+ * chat-template framing differences cannot push the resent prompt over again.
+ */
+const OVERFLOW_RETRY_RESERVE = 128
+
+/**
+ * Cap asked for by a retry whose prompt already filled the window.
+ *
+ * A one-token completion is useless on its own, but it proves the request is
+ * otherwise sound and lets an engine that clamps (rather than rejects) answer,
+ * so it is preferred over surfacing the overflow while compaction catches up.
+ */
+const OVERFLOW_RETRY_NO_ROOM_CAP = 1
+
+/** Overflow wordings that report both the prompt size and the room left for output. */
+const ROOM_REPORTS: readonly RegExp[] = [
+  // Strata: prompt (19904 tokens) + max tokens (32768) exceeds the context (32768)
+  /prompt \((\d+) tokens\)\s*\+\s*max(?:imum)? tokens \(\d+\)\s*exceeds the context \((\d+)\)/i,
+  // llama.cpp server: request (19904 tokens) exceeds the available context size (32768 tokens)
+  /request \((\d+) tokens\)\s*exceeds the available context size \((\d+) tokens\)/i,
+]
+
+/** Overflow wordings whose prompt alone did not fit, so no cap can make room. */
+const NO_ROOM_REPORTS: readonly RegExp[] = [
+  // Strata: prompt (19904 tokens) leaves no room to answer in the context (32768)
+  /prompt \((\d+) tokens\)\s*leaves no room to answer in the context \((\d+)\)/i,
+  // llama.cpp server: input (19904 tokens) is larger than the max context size (32768 tokens)
+  /input \((\d+) tokens\)\s*is larger than the max context size \((\d+) tokens\)/i,
+]
+
+/**
+ * Derive a smaller output cap from a provider's context-overflow message.
+ *
+ * Engines that refuse to truncate (llama.cpp and compatible servers) reject a
+ * request when `prompt + max_tokens` exceeds the context and report both
+ * numbers: `prompt (19904 tokens) + max tokens (32768) exceeds the context
+ * (32768)`. Re-sending with `context - prompt - reserve` lets the turn finish
+ * instead of dying, even when the catalog's window is larger than the running
+ * engine's. Without reported numbers, halving the cap converges on the same
+ * outcome in one or two attempts.
+ *
+ * The cap is allowed all the way down to one token: on a long agent turn the
+ * remaining room routinely lands under a "useful" threshold, and a short reply
+ * that keeps the turn alive beats a dead turn. A prompt that already overflowed
+ * on its own gets the minimal cap so the retry still exercises the engine's
+ * clamp path.
+ *
+ * @param message - provider failure text.
+ * @param contextWindow - catalog capacity, used when the message omits the engine's.
+ * @param currentCap - cap the failed request carried, when it carried one.
+ * @returns a strictly smaller positive cap, or undefined when no safe retry exists.
+ */
+export function reducedOutputCap(
+  message: string,
+  contextWindow: number,
+  currentCap: number | undefined,
+): number | undefined {
+  let candidate: number | undefined
+  for (const pattern of ROOM_REPORTS) {
+    const reported = pattern.exec(message)
+    if (reported === null) continue
+    candidate = Number(reported[2]) - Number(reported[1]) - OVERFLOW_RETRY_RESERVE
+    break
+  }
+  if (candidate === undefined && NO_ROOM_REPORTS.some(pattern => pattern.test(message))) {
+    candidate = OVERFLOW_RETRY_NO_ROOM_CAP
+  }
+  if (candidate === undefined) {
+    candidate = currentCap === undefined ? undefined : Math.floor(currentCap / 2)
+  }
+  if (candidate === undefined || !Number.isFinite(candidate)) return undefined
+  const cap = Math.floor(candidate)
+  if (cap < 1) return undefined
+  if (currentCap !== undefined && cap >= currentCap) return undefined
+  if (cap >= contextWindow) return undefined
+  return cap
 }
 
 /**

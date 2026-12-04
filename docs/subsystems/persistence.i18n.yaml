@@ -11,6 +11,9 @@
 /session-persistence/the-flush-checkpoint:
   en: a751d1952a47d938
   zh: f0ae8447fdc26dfb
+/session-persistence/permanent-deletion:
+  en: d4ad13409e0bdf9d
+  zh: deef6eea0c7aaec7
 /session-persistence/crash-recovery-preserves-an-interrupted-turn:
   en: 534044a0ce482d52
   zh: d2e8a7dfeb066946

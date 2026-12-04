@@ -81,6 +81,8 @@ export interface SummarizationInput {
   readonly tools?: readonly ToolSchema[]
   /** The derived system head, when present, followed by the shadowed region in surface order. */
   readonly messages: readonly Message[]
+  /** Desired upper bound for the unframed checkpoint, derived from the span it replaces. */
+  readonly targetSummaryTokens?: number
 }
 
 /** Safe summary content plus the exact auxiliary call envelope recorded with it. */
@@ -146,7 +148,12 @@ export async function summarizeWithLlm(
     ...input.messages,
     deepFreeze({
       role: 'user',
-      content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
+      content: [{
+        type: 'text',
+        text: input.targetSummaryTokens === undefined
+          ? COMPACTION_INSTRUCTION
+          : `${COMPACTION_INSTRUCTION}\n- HARD SIZE LIMIT: keep the checkpoint under ${String(input.targetSummaryTokens)} tokens. It must be materially shorter than the history it replaces; merge repeated prior-checkpoint facts instead of restating them.`,
+      }],
     }),
   ]
   const options: GenerateOptions = {

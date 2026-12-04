@@ -14,6 +14,7 @@ const modelSelectionSchema = z.object({
   provider: z.string().min(1),
   model: z.string().min(1),
   reasoningEffort: z.string().min(1).optional(),
+  maxTokens: z.number().int().positive().optional(),
 }) as unknown as z.ZodType<ModelSelection>
 
 const modelSelectionProjectionStateSchema = z.object({
@@ -48,6 +49,10 @@ function applyModelSelectionProjection(
     ...(event.data.header.config.reasoningEffort === undefined
       ? {}
       : { reasoningEffort: String(event.data.header.config.reasoningEffort) }),
+    ...(event.data.header.config.maxTokens === undefined
+      || event.data.header.adapterDefaults?.maxTokens === true
+      ? {}
+      : { maxTokens: event.data.header.config.maxTokens }),
   }
   const pending = sameSelection(state.pending, lastUsed) ? null : state.pending
   return sameSelection(state.lastUsed, lastUsed) && pending === state.pending
@@ -64,14 +69,15 @@ const modelSelectionProjection = {
     viewSchema: modelSelectionProjectionSchema,
     view: state => ({ lastUsed: state.lastUsed, next: state.pending ?? state.lastUsed }),
   },
-  stateVersion: 2,
+  stateVersion: 3,
 } satisfies ProjectionDefinition<'modelSelection', ModelSelectionProjectionState>
 
 function sameSelection(left: ModelSelection | null, right: ModelSelection | null): boolean {
   return left === right || (left !== null && right !== null
     && left.provider === right.provider
     && left.model === right.model
-    && left.reasoningEffort === right.reasoningEffort)
+    && left.reasoningEffort === right.reasoningEffort
+    && left.maxTokens === right.maxTokens)
 }
 
 /**

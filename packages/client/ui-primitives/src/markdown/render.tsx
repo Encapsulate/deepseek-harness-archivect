@@ -48,6 +48,8 @@ export interface MarkdownCodeLabels {
 export interface MarkdownLabels {
   code: MarkdownCodeLabels
   footnotes: string
+  /** Caption action that opens a playable medium outside the transcript. */
+  mediaOpen: string
 }
 
 function sanitizeUrl(url: string): string {
@@ -622,14 +624,52 @@ function inlineCodeHttpUrl(value: string): string | undefined {
   }
 }
 
+/**
+ * Extensions the image syntax may address with a playable medium instead of a
+ * picture. Video and audio share the image grammar (`![clip](path.mp4)`) so an
+ * author never needs a second syntax to attach one.
+ */
+const MEDIA_KINDS: ReadonlyMap<string, MarkdownMediaKind> = new Map<string, MarkdownMediaKind>([
+  ['mp4', 'video'], ['webm', 'video'], ['mov', 'video'], ['m4v', 'video'],
+  ['ogv', 'video'], ['mkv', 'video'],
+  ['mp3', 'audio'], ['wav', 'audio'], ['m4a', 'audio'], ['oga', 'audio'],
+  ['ogg', 'audio'], ['flac', 'audio'], ['opus', 'audio'],
+])
+
+/** Which player a destination needs, or undefined for a still picture. */
+type MarkdownMediaKind = 'video' | 'audio'
+
+/**
+ * Classify one authored image destination by its file extension (query and
+ * fragment suffixes ignored, URL escapes decoded once).
+ * @param destination - The destination exactly as the markdown author wrote it.
+ * @returns The player kind, or undefined when the destination is not media.
+ */
+function mediaKindOf(destination: string): MarkdownMediaKind | undefined {
+  let value = destination
+  try { value = decodeURIComponent(destination) }
+  catch { /* Malformed escapes cannot name a file: classify the raw text. */ }
+  const match = /\.([a-z0-9]+)[?#]*$/iu.exec(value.trim())
+  return match === null ? undefined : MEDIA_KINDS.get(match[1]!.toLowerCase())
+}
+
+/** Basename of a destination for the player's caption, query and escapes stripped. */
+function mediaNameOf(destination: string): string {
+  let value = destination
+  try { value = decodeURIComponent(destination) }
+  catch { /* Keep the raw text. */ }
+  return (value.split(/[?#]/u)[0] ?? value).split(/[\\/]/u).pop() ?? value
+}
+
 function renderImage(url: string, alt: string, key: Key, context: MarkdownRenderContext): ReactNode {
-  return <MarkdownImage key={`${key}:${url}`} destination={url} alt={alt}
+  return <MarkdownImage key={`${key}:${url}`} destination={url} alt={alt} openLabel={context.labels.mediaOpen}
     pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true} />
 }
 
-function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
+function MarkdownImage({ destination, alt, openLabel, pathImages, streaming, inLink }: {
   destination: string
   alt: string
+  openLabel: string
   pathImages: MarkdownPathImages | undefined
   streaming: boolean
   inLink: boolean
@@ -638,7 +678,44 @@ function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
   const file = streaming ? undefined : parseFileLink(destination)
   const src = (file === undefined ? undefined : fileImages?.resolve(file.path)) ?? imageSource(destination, pathImages)
   if (src === undefined) return <span className={css.imageAlt}>{alt}</span>
+  const kind = streaming ? undefined : mediaKindOf(destination)
+  if (kind !== undefined) return <MarkdownMedia key={src} kind={kind} src={src} alt={alt} destination={destination}
+    openLabel={openLabel} />
   return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} preview={inLink ? undefined : fileImages} />
+}
+
+/**
+ * One playable medium: a native player with its own transport, a filename
+ * caption, and an open-in-new-tab escape hatch. Playback never leaves the
+ * transcript, and a broken source degrades to the alt text like an image.
+ */
+function MarkdownMedia({ kind, src, alt, destination, openLabel }: {
+  kind: MarkdownMediaKind
+  src: string
+  alt: string
+  destination: string
+  openLabel: string
+}): ReactNode {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <span className={css.imageAlt}>{alt || destination}</span>
+  const fail = (): void => { setFailed(true) }
+  // Span shells, not figure/figcaption: media keeps the inline image position
+  // inside its paragraph instead of invalidating the block content model.
+  return (
+    <span className={css.media} data-media={kind}>
+      {kind === 'video'
+        ? <video className={css.video} src={src} controls playsInline preload="metadata"
+          aria-label={alt || mediaNameOf(destination)} onError={fail} />
+        : <audio className={css.audio} src={src} controls preload="metadata"
+          aria-label={alt || mediaNameOf(destination)} onError={fail} />}
+      <span className={css.mediaBar}>
+        <span className={css.mediaName} title={destination}>{mediaNameOf(destination)}</span>
+        <a className={css.mediaOpen} href={src} target="_blank" rel="noreferrer">
+          {openLabel}
+        </a>
+      </span>
+    </span>
+  )
 }
 
 function LoadedMarkdownImage({ src, alt, destination, preview }: {

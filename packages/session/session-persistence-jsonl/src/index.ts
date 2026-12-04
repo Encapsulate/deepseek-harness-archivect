@@ -26,7 +26,7 @@ import {
   assertStoredId, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents,
   type SessionAccess, type SessionHandle,
   type SessionHandleReadResult,
-  type SessionLocation, type SessionPersistenceCreateOptions,
+  type SessionLocation, type SessionPersistenceCreateOptions, type SessionPersistenceDeleteOptions,
   type SessionPersistenceListOptions, type SessionPersistenceOpenOptions,
   type SessionPersistenceSnapshot, type SessionPersistenceStatOptions,
   type SessionPersistenceRevision as PersistenceRevision,
@@ -506,6 +506,28 @@ class JsonlSessionPersistence extends SessionPersistence {
     }
     signal?.throwIfAborted()
     return snapshots
+  }
+
+  /**
+   * Physically remove one session directory and every generation it holds.
+   * The directory is located through the same scan `open` uses, so a session
+   * stored under any project key is found; removal is `force`, which makes a
+   * concurrent delete idempotent.
+   * @param id - the stored session to remove.
+   * @param options - optional cancellation before removal starts.
+   * @returns whether an artifact existed and was removed.
+   */
+  async delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<boolean> {
+    const signal = options?.signal
+    await this.ensureRootEncoding()
+    signal?.throwIfAborted()
+    const selected = await this.findLog(id, signal)
+    signal?.throwIfAborted()
+    if (selected === undefined) return false
+    this.coldLogMemo.delete(id)
+    await rm(dirname(selected.sourcePath), { recursive: true, force: true })
+    signal?.throwIfAborted()
+    return true
   }
 
   // --- handle-facing storage internals (package-private via the handle class below) ---

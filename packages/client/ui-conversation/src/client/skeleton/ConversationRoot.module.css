@@ -13,6 +13,11 @@
    title row, the tab strip's 10px margin, a 16px tab line, and its 9px bottom
    inset — so no row below may grow past its figure. */
 .header {
+  position: relative;
+  /* The body band is a later sibling and also positioned, so it paints over
+     this row: the transcript's first line slides under the title and tab
+     strip. Rank the header above it. */
+  z-index: 2;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   flex: none;
@@ -20,6 +25,62 @@
   min-height: 76px;
   padding: 10px 28px 0 20px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+/* Opaque fill: with the body painting beneath, a transparent header lets the
+   rune canvas and the passing rows read straight through the title. The blank
+   header keeps the bare wallpaper so a new Session's hero stays seamless. */
+.header:where(:not(.headerBlank)) {
+  background: var(--dsw-alias-bg-base);
+}
+
+/* The header rule is a scanner, not a static line: a short lit segment rides
+   the bottom edge forever, in the field's ink. A plain transform keeps it off
+   the layout thread; the 0.5px border underneath stays as the resting rule. */
+.header::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -0.5px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--dsh-edge-ink) 55%, transparent) 35%,
+    var(--dsh-edge-ink) 50%,
+    color-mix(in srgb, var(--dsh-edge-ink) 55%, transparent) 65%,
+    transparent
+  );
+  background-size: 38% 100%;
+  background-repeat: no-repeat;
+  opacity: 0.8;
+  pointer-events: none;
+  animation:
+    header-scan 7.5s linear infinite,
+    dsh-edge-hue var(--dsh-edge-hue) linear infinite;
+}
+
+@keyframes header-scan {
+  from {
+    background-position: -40% 0;
+  }
+
+  to {
+    background-position: 140% 0;
+  }
+}
+
+/* The blank header draws no rule at all. */
+.headerBlank::after {
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header::after {
+    animation: none;
+    background-position: 50% 0;
+  }
 }
 
 .header:where(:not(:has(.tabs))) {
@@ -357,6 +418,55 @@ button.crumb:hover {
   --dsh-composer-text-max-height: 336px;
 }
 
+/* Whole-composer minimize. The seat stays mounted so its ResizeObserver
+   publishes a 0px --dsh-composer-height and floating View chrome drops to the
+   floor; display:none keeps it out of the flow so the transcript owns the
+   viewport. */
+.composerSeatHidden {
+  display: none;
+}
+
+/* Restore affordance while the composer chain is minimized: one small pill on
+   the floor of the conversation column. */
+.composerRestore {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-secondary, rgb(128 128 128 / 20%));
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-specific-selector);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
+}
+
+.composerRestore:hover {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+  color: var(--dsw-alias-label-primary);
+}
+
+.composerRestore:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+/* The floating restore chip must not sit on the transcript's last line. */
+.body:has([data-composer-restore]) .scrollBody {
+  padding-bottom: 44px;
+}
+
 /* Active phase: header is ordinary column chrome above the scrollport (not
    sticky). The scroll body holds the transcript and the sticky composer seat
    so wheel over the footer moves the flow. */
@@ -413,6 +523,11 @@ button.crumb:hover {
      gutter moves the input card sideways by the bar's width whenever the two
      differ ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
   scrollbar-gutter: stable;
+  /* The opaque header clips whichever row crosses its bottom edge, cutting the
+     glyphs in half. Feather the first 12px of the scrollport so the passing
+     row dissolves under the header instead of stopping dead. The composer seat
+     sticks to the bottom, so the fade never touches it. */
+  mask-image: linear-gradient(to bottom, transparent, black 12px);
 }
 
 /* The bar also stops 2px short of the scroller's ends, matching its 2px edge
@@ -542,4 +657,108 @@ button.crumb:hover {
 .root[data-phase='settling'] .composerSeat,
 .embeddedBody[data-content-phase='settling'] .composerSeat {
   visibility: hidden;
+}
+
+/* Narrow frames: the header paints its own surface. The rune canvas sits behind
+   every transparent panel, and the transcript scrolls under this row, so
+   without a fill the title and the tab strip read straight through the passing
+   text. The bound mirrors the sidebar auto-collapse (SIDEBAR_AUTO_COLLAPSE):
+   past it the frame is a phone or a tablet on the bare rail, and the same
+   crowding that hurts the composer hurts the hero. */
+@media (max-width: 940px) {
+  /* The root is opaque on the desktop field, which buries the canvas once the
+     theme drops it under the panel (it is the column's last child, so at equal
+     rank it painted over the root and the whole UI inside it). Bare, the root
+     lets the field show through every transparent surface while all chrome
+     ranks above it; the frame and body still carry the wallpaper base. */
+  .root {
+    background: transparent;
+  }
+
+  .header {
+    padding-right: 14px;
+  }
+
+  /* The corner action is a bare ghost icon: on the desktop it leans on the
+     header gutter, but on the phone it lands half off the edge with nothing
+     behind it. Cancel the negative margin the gutter no longer pays for and
+     plate it to match the frame toggle on the other side. */
+  .headerCorner {
+    margin-right: 0;
+  }
+
+  .headerCorner :global(button) {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--dsw-radius-lg);
+    background: var(--dsw-alias-bg-overlay);
+    color: var(--dsw-alias-label-primary);
+    box-shadow: var(--dsw-elevation-panel);
+  }
+
+  .tabs {
+    gap: 22px;
+    margin-top: 8px;
+  }
+
+  .header:where(:not(:has(.tabs))) {
+    padding-bottom: 8px;
+  }
+
+  /* Hero: the view-area slot is a plain div with no height of its own, so the
+     hero's `height: 100%` resolves against nothing and the whole art block
+     overflows a zero-height box — the composer then floats up with a dead band
+     under it. Hand the slot the slack instead, so the hero fills the column
+     above the composer and the composer lands on the floor. */
+  .root[data-phase='hero'] .scrollBody > div:not(.composerSeat) {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  /* The rune field is dense and the hero ink is thin, so the stack needs its
+     own plane: at equal z-index the canvas wins the tie and paints over the
+     card, letting the rain read straight through the placeholder. The stack is
+     statically positioned, so the z-index needs a position to bite on — without
+     it the declaration is inert and the rain still crosses the card and the
+     plaque. */
+  .root[data-phase='hero'] .composerHero {
+    position: relative;
+    z-index: 3;
+    /* The seat is a row box, so the stack only sizes to content and hangs off
+       its top; take the seat's full height and center inside it, or the art
+       rides the header with a dead band under the card. */
+    height: 100%;
+    justify-content: center;
+    /* True center leaves the group riding high over an empty lower third; the
+       half of this pad that lands as offset grounds it without pinning the
+       card to the floor. */
+    padding-top: min(9vh, 72px);
+  }
+
+  /* The art block carries `height: 100%`, so inside the now-full-height stack
+     it swallows the slack and drives the card to the floor. Size it to the art
+     and let the centered stack hold mark, row and card together. */
+  .root[data-phase='hero'] .composerHero > :first-child {
+    flex: 0 1 auto;
+    height: auto;
+  }
+
+  /* The hero owns the whole column: hand the slack to the seat instead of the
+     empty transcript slot, so the stack can center against the real height
+     rather than hugging the floor of a content-sized box. */
+  .root[data-phase='hero'] .composerSeat {
+    flex: 1 1 auto;
+  }
+
+  /* The mode/workspace chips ride the raw field outside the card, where dense
+     glyphs cut straight across the labels. Back the seat with its own soft well
+     so the controls land on darkness without a plate edge of their own. */
+  .root[data-phase='hero'] .composerSeat {
+    background: radial-gradient(
+      128% 84% at 50% 54%,
+      rgb(3 7 10 / 0.68) 0%,
+      rgb(3 7 10 / 0.38) 56%,
+      rgb(3 7 10 / 0) 92%
+    );
+  }
 }

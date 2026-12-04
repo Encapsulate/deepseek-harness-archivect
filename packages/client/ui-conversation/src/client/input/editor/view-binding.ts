@@ -14,6 +14,8 @@ interface DraftViewGate {
   running: boolean
   steeringAvailable: boolean
   busyEnter: BusyEnterBehavior
+  /** Touch-only Ctrl/Cmd latch used when the software keyboard has no modifier key. */
+  touchAccelerated: boolean
   intakeFiles: (files: readonly File[], directories?: ReadonlySet<File>) => void
   uploadsPending: boolean
   showToast: (text: string) => void
@@ -115,13 +117,15 @@ export function installDraftKeymap(
       return keyboard.space()
     },
     dismissPopup: () => { keyboard.dismissPopup() },
-    canSubmit: () => !gate.current.locked && !gate.current.machineBusy,
+    // Busy must still submit: the policy queues it instead of swallowing Enter.
+    canSubmit: () => !gate.current.locked,
     submit: (accelerated) => {
       const g = gate.current
+      const acceleratedGesture = accelerated || g.touchAccelerated
       // Empty-draft accelerated Enter acts on the queue instead of the
       // (empty) draft: the machine rejects empty drafts, so the gesture
       // steers every still-pending queued message into the running turn.
-      if (accelerated && g.canSteerQueue) {
+      if (acceleratedGesture && g.canSteerQueue) {
         keyboard.steerQueue()
         return
       }
@@ -132,7 +136,7 @@ export function installDraftKeymap(
       keyboard.submit(resolveSubmitMode(
         g.busyEnter,
         g.running,
-        accelerated ? 'accelerated' : 'enter',
+        acceleratedGesture ? 'accelerated' : 'enter',
         g.steeringAvailable,
       ), 'enter')
     },

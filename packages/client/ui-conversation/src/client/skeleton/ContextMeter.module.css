@@ -30,6 +30,51 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* Live edge on the pill and its breakdown panel: the meter is a live gauge,
+   so it carries the field's own hairline instead of a gray one. */
+.trigger {
+  position: relative;
+}
+
+.trigger::before,
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--dsh-edge-angle),
+    transparent 0 52%,
+    color-mix(in srgb, var(--dsh-edge-ink) 45%, transparent) 70%,
+    var(--dsh-edge-ink) 84%,
+    transparent 96%
+  );
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+  animation:
+    dsh-edge-sweep var(--dsh-edge-orbit) linear infinite,
+    dsh-edge-hue var(--dsh-edge-hue) linear infinite;
+}
+
+.trigger:hover::before,
+.trigger[aria-expanded='true']::before,
+.panel::before {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger::before,
+  .panel::before {
+    animation: none;
+  }
+}
+
 .track {
   fill: none;
   stroke: var(--dsw-alias-border-l3);
@@ -53,7 +98,7 @@
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsh-edge-ink) 16%, transparent);
   box-shadow: var(--dsw-elevation-prominent);
   font-size: 12px;
   line-height: 20px;

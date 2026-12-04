@@ -519,5 +519,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The named Session does not exist; produced by every layer that resolves a SessionId. */
     'session/not-found': { readonly sessionId: SessionId }
+    /**
+     * The named Session is still live after its Agent was released, so its log
+     * cannot be removed yet; produced by permanent deletion.
+     */
+    'session/active': { readonly sessionId: SessionId }
   }
 }

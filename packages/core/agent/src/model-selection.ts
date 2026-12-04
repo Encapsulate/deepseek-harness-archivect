@@ -26,6 +26,8 @@ export interface ModelSelection {
   model: string
   /** Adapter-owned reasoning effort, or provider/default behavior when absent. */
   reasoningEffort?: ReasoningEffortId
+  /** Per-request output cap, or the exact model route's configured default when absent. */
+  maxTokens?: number
 }
 
 /** Mutable model selection plus the value captured for the current step. */
@@ -107,6 +109,9 @@ export function installModelSelection(agentCtx: Context, selection: ModelSelecti
         ...selected.reasoningEffort === undefined
           ? {}
           : { reasoningEffort: selected.reasoningEffort },
+        ...selected.maxTokens === undefined
+          ? {}
+          : { maxTokens: selected.maxTokens },
       }
     },
   )

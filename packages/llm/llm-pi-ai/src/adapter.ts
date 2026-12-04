@@ -40,6 +40,7 @@ import type {
 import {
   attributionHeaders,
   contentHasImage,
+  CONTEXT_WINDOW_EXCEEDED_CODE,
   LlmAdapter,
   LlmError,
   ReasoningEffortId,
@@ -60,7 +61,7 @@ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { toPiContext } from './context.ts'
 import { createModels, getSupportedThinkingLevels } from './models.ts'
-import { toStreamChunks } from './stream.ts'
+import { reducedOutputCap, toStreamChunks } from './stream.ts'
 
 /** One resolution's frozen view: the profiles and the collection built from them. */
 interface PiAiSnapshot {
@@ -210,6 +211,14 @@ function requestHeaders(headers: Readonly<Record<string, string>> | undefined): 
     ...attribution,
   }
 }
+
+/**
+ * How many times one turn may re-send itself with a smaller output cap after a
+ * context overflow. Each retry strictly shrinks the cap, so the bound only has
+ * to cover a prompt that grows between attempts; three leaves room for that
+ * without turning a hopeless turn into a prefill storm on a slow local engine.
+ */
+const OVERFLOW_RETRY_LIMIT = 3
 
 /**
  * pi-ai-backed multi-provider adapter. Each operation reads the current
@@ -377,39 +386,77 @@ export class PiAiAdapter extends LlmAdapter {
             maxBytes: profile.requestImageMaxBytes,
           },
         }, onReplayDegrade)
-      const events = snapshot.models.streamSimple(model, context, {
-        ...profileOptions(profile, reasoning, apiKey),
-        ...options.temperature === undefined ? {} : { temperature: options.temperature },
-        ...options.samplingParams === undefined ? {} : { samplingParams: options.samplingParams },
-        ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
-        ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
-        signal: watchdog.signal,
-        // Profile headers are deployment-owned; attribution names are
-        // Harness-owned and therefore win collisions.
-        headers: requestHeaders(profile.headers),
-      })
-      const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id)[Symbol.asyncIterator]()
-      let exhausted = false
-      try {
-        while (true) {
-          const result = await watchdog.next(iterator)
-          const timeout = timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT')
-          if (timeout !== undefined) throw timeout
-          if (result.done) {
-            exhausted = true
-            return
+      // A local engine that refuses to truncate rejects the whole request when
+      // prompt + requested output exceeds its context. The catalog can claim a
+      // larger window than the running engine, or a model's output capability
+      // can equal the window; one retry re-derives the cap from the engine's
+      // own reported numbers instead of leaving the turn dead.
+      let maxTokens = options.maxTokens
+      let overflowRetries = 0
+      while (true) {
+        const events = snapshot.models.streamSimple(model, context, {
+          ...profileOptions(profile, reasoning, apiKey),
+          // pi-ai's chat-template `$var` and its reasoning_effort emission both read
+          // `reasoningEffort`; profileOptions only carries the resolved `reasoning`.
+          ...reasoning === undefined ? {} : { reasoningEffort: reasoning },
+          ...options.temperature === undefined ? {} : { temperature: options.temperature },
+          ...options.samplingParams === undefined ? {} : { samplingParams: options.samplingParams },
+          ...maxTokens === undefined ? {} : { maxTokens },
+          ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
+          signal: watchdog.signal,
+          // Profile headers are deployment-owned; attribution names are
+          // Harness-owned and therefore win collisions.
+          headers: requestHeaders(profile.headers),
+        })
+        const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id)[Symbol.asyncIterator]()
+        let exhausted = false
+        let emitted = false
+        let pendingUsage: StreamChunk | undefined
+        let nextCap: number | undefined
+        try {
+          while (true) {
+            const result = await watchdog.next(iterator)
+            const timeout = timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT')
+            if (timeout !== undefined) throw timeout
+            if (result.done) {
+              exhausted = true
+              if (pendingUsage !== undefined) yield pendingUsage
+              return
+            }
+            const chunk = result.value
+            // Usage is held one step so a retried attempt does not bill twice.
+            if (chunk.type === 'usage') {
+              pendingUsage = chunk
+              continue
+            }
+            if (chunk.type === 'finish') {
+              if (!emitted && overflowRetries < OVERFLOW_RETRY_LIMIT && chunk.reason.kind === 'error'
+                && chunk.reason.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE) {
+                nextCap = reducedOutputCap(chunk.reason.failure.message, model.contextWindow, maxTokens)
+                if (nextCap !== undefined) break
+              }
+              if (pendingUsage !== undefined) yield pendingUsage
+              yield chunk
+              return
+            }
+            if (pendingUsage !== undefined) {
+              yield pendingUsage
+              pendingUsage = undefined
+            }
+            emitted = true
+            yield chunk
           }
-          yield result.value
-        }
-      } finally {
-        if (!exhausted) {
-          consumer.abort('pi-ai stream consumer stopped')
-          try {
-            await iterator.return(undefined)
-          } catch (_abortedSdkTeardown) {
-            // The stable signal already owns SDK termination; return-time abort cannot add an outcome.
+        } finally {
+          if (!exhausted) {
+            try {
+              await iterator.return(undefined)
+            } catch (_abortedSdkTeardown) {
+              // The stable signal already owns SDK termination; return-time abort cannot add an outcome.
+            }
           }
         }
+        maxTokens = nextCap
+        overflowRetries += 1
       }
     } catch (error: unknown) {
       if (timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') !== undefined) {

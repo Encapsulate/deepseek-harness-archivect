@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-api-settings-controller
  */
 
+import { spawn } from 'node:child_process'
 import { Context } from '@deepseek-ai/cordis'
 import {
   openNativeTextFile,
@@ -19,7 +20,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { CredentialsController } from './credentials.ts'
-import type { SettingsDocumentOpenValue } from './types.ts'
+import type { SettingsDocumentOpenValue, SettingsHostRestartValue } from './types.ts'
 
 export { CredentialsController } from './credentials.ts'
 export type * from './types.ts'
@@ -184,6 +185,18 @@ export class SettingsController extends TypertRemoteService {
     }
   }
 
+  /**
+   * Restart the Host process out of band so a wedged turn, plugin change, or
+   * stale build can be cleared without a shell. The answer is returned before
+   * the Host goes down; the browser reconnects to the new process and its
+   * durable Sessions reattach on demand.
+   * @returns which supervisor was asked to bring the Host back.
+   */
+  @Remote
+  restartHost(): SettingsHostRestartValue {
+    return scheduleHostRestart()
+  }
+
   private async write(
     ns: string,
     mode: 'update' | 'replace' | 'mutate',
@@ -228,6 +241,29 @@ export class SettingsController extends TypertRemoteService {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** systemd user unit supervising this Host, when the deployment has one. */
+const HOST_RESTART_UNIT = process.env.DSH_RESTART_UNIT ?? 'deepseek-harness.service'
+
+/** Grace period letting the acknowledgement response leave the socket first. */
+const HOST_RESTART_DELAY_MS = 600
+
+/**
+ * Ask the supervisor to replace this process. The unit restart runs detached so
+ * it survives the Host it is replacing; when no unit answers, a failing exit
+ * status still lets `Restart=on-failure` bring the Host back.
+ * @returns the supervisor the restart was addressed to.
+ */
+function scheduleHostRestart(): SettingsHostRestartValue {
+  const supervised = process.env.INVOCATION_ID !== undefined
+  setTimeout(() => {
+    const child = spawn('systemctl', ['--user', 'restart', HOST_RESTART_UNIT], { stdio: 'ignore', detached: true })
+    child.on('error', () => { process.exit(1) })
+    child.on('exit', (code) => { if (code !== 0) process.exit(1) })
+    child.unref()
+  }, HOST_RESTART_DELAY_MS)
+  return { supervisor: supervised ? 'systemd' : 'process' }
 }
 
 interface SettingsConflict {

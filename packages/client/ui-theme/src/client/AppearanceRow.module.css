@@ -49,6 +49,20 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+.runicControls {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dsw-alias-border-secondary, rgb(128 128 128 / 20%));
+}
+.runicTitle { margin-bottom: 9px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }
+.runicGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.runicGrid label { display: grid; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.runicGrid select, .runicGrid input[type='color'] { min-height: 28px; border: 1px solid var(--dsw-alias-border-secondary, rgb(128 128 128 / 25%)); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }
+.runicGrid select { padding: 4px 7px; }
+.runicGrid input[type='color'] { width: 42px; padding: 2px; }
+.runicGrid input[type='range'] { width: 100%; accent-color: var(--dsw-alias-brand-primary); }
+.runicGrid output { float: right; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+
 /* Selected cube: #F5F6F7 fill + #ADB2B8 border (static token — the bluish-400
  * step has no alias-layer name). */
 .selected {

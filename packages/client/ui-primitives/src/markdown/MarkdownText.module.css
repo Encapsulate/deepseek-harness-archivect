@@ -455,6 +455,53 @@
 }
 .imageButton .image { max-width: min(100%, 640px); max-height: 360px; }
 .imageButton:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
+/* Playable media addressed through the image syntax: the player keeps its own
+   native transport, the caption row names the file and offers the raw bytes. */
+.media {
+  display: block;
+  max-width: min(100%, 860px);
+  margin: 8px 0;
+  padding: 0;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-base);
+  overflow: hidden;
+}
+.video {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  background: #000;
+  border-radius: var(--dsw-radius-md) var(--dsw-radius-md) 0 0;
+}
+.audio {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.mediaBar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-top: 1px solid var(--dsw-alias-line-subtle, rgb(255 255 255 / 8%));
+  font-size: 12px;
+  line-height: 18px;
+}
+.mediaName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+.mediaOpen {
+  flex: none;
+  color: var(--dsw-alias-label-link, inherit);
+  text-decoration: none;
+}
+.mediaOpen:hover { text-decoration: underline; }
+
 .previewName {
   display: block;
   margin-top: 8px;

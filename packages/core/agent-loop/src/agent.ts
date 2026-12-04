@@ -333,12 +333,11 @@ export class ReactLoopAgent implements Agent {
           if (session === this.session) toolRecovery.observe(event)
         })
         try {
-          // max-tokens is sticky: once any step hits the ceiling, later steps
-          // that complete normally must not downgrade the turn outcome.
           const stepEnd = await this.step(decision)
-          // max-tokens stays sticky: a later completed step must not
-          // downgrade the turn outcome.
-          if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
+          // The final terminal step owns the turn outcome. A continuation can
+          // recover a max-token finish; if it also reaches the ceiling, that
+          // later max-token finish remains the final reason.
+          turnEnds = stepEnd
         } catch (error: unknown) {
           try {
             for (const event of toolRecovery.results()) {

@@ -24,12 +24,13 @@ export function MarkdownBody({ content, resourceAddress, useResource, t }: Markd
   const copyLabel = t('code.copy')
   const copiedLabel = t('code.copied')
   const footnotes = t('footnotes')
+  const mediaOpen = t('mediaOpen')
   const codeLabel = t('codeBlock.title')
   const wrapLabel = t('codeBlock.wrap')
   const unwrapLabel = t('codeBlock.unwrap')
   const labels = useMemo<MarkdownLabels>(() => ({
-    code: { copyLabel, copiedLabel, toolbarLabels: { codeLabel, wrapLabel, unwrapLabel } }, footnotes,
-  }), [copyLabel, copiedLabel, footnotes, codeLabel, wrapLabel, unwrapLabel])
+    code: { copyLabel, copiedLabel, toolbarLabels: { codeLabel, wrapLabel, unwrapLabel } }, footnotes, mediaOpen,
+  }), [copyLabel, copiedLabel, footnotes, mediaOpen, codeLabel, wrapLabel, unwrapLabel])
   if (content.kind !== 'text') return null
   return (
     <div className={css.document} data-document-markdown>

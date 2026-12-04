@@ -199,7 +199,7 @@ describe('session.history projections block', () => {
     const { ctx, session } = await harness(true)
     remote(ctx)
     await new Promise(resolve => setTimeout(resolve, 0))
-    const selected = { provider: 'p', model: 'next' }
+    const selected = { provider: 'p', model: 'next', maxTokens: 16_384 }
     session.append('model/selection', selected)
     session.append('model/selection', selected)
     session.append('request/header', {

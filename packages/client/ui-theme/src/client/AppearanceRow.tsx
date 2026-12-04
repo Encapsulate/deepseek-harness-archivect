@@ -6,6 +6,7 @@
  * active theme.
  */
 import clsx from 'clsx'
+import { useEffect, useState } from 'react'
 import {
   IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -41,9 +42,28 @@ const CUBES: readonly { id: ThemePreference; labelKey: ThemeKey; Icon: typeof Ic
  */
 export function AppearanceRow({ t, setTheme, useStore }: AppearanceRowComponentProps) {
   const preference = useStore(s => s.preference)
+  const [glyphMode, setGlyphMode] = useState(() => localStorage.getItem('portal-glyph-color-mode') || 'theme')
+  const [glyphColor, setGlyphColor] = useState(() => localStorage.getItem('portal-glyph-color') || '#63f2a4')
+  const [background, setBackground] = useState(() => localStorage.getItem('portal-background-color') || '#060a09')
+  const [opacity, setOpacity] = useState(() => Number(localStorage.getItem('portal-effect-opacity') || 55))
+  const [speed, setSpeed] = useState(() => Number(localStorage.getItem('portal-effect-speed') || 100))
+  const [ambient, setAmbient] = useState(() => localStorage.getItem('dsh-harness-ambient') !== 'false')
+  const update = (key: string, value: string) => { localStorage.setItem(key, value); window.dispatchEvent(new CustomEvent('dsh:runic-settings')) }
+  useEffect(() => { window.dispatchEvent(new CustomEvent('dsh:runic-settings')) }, [])
   return (
     <div className={css.group}>
       <div className={css.title}>{t('appearance.title')}</div>
+      <div className={css.runicControls}>
+        <div className={css.runicTitle}>Runic field</div>
+        <label><input aria-label="Harness ambient effects" type="checkbox" checked={ambient} onChange={event => { setAmbient(event.target.checked); update('dsh-harness-ambient', String(event.target.checked)) }} /> Harness ambient effects</label>
+        <div className={css.runicGrid}>
+          <label>Glyph mode<select aria-label="Glyph mode" value={glyphMode} onChange={event => { setGlyphMode(event.target.value); update('dsh-runic-color-mode', event.target.value) }}><option value="theme">Theme accent</option><option value="custom">Custom color</option><option value="random">Random color cycle</option></select></label>
+          <label>Glyph color<input aria-label="Glyph color" type="color" value={glyphColor} onChange={event => { setGlyphColor(event.target.value); update('dsh-runic-color', event.target.value) }} /></label>
+          <label>Background<input aria-label="Runic background" type="color" value={background} onChange={event => { setBackground(event.target.value); update('dsh-runic-background', event.target.value) }} /></label>
+          <label>Overlay opacity <output>{opacity}%</output><input aria-label="Runic overlay opacity" type="range" min="0" max="100" step="1" value={opacity} onChange={event => { setOpacity(Number(event.target.value)); update('dsh-runic-opacity', event.target.value) }} /></label>
+          <label>Color cycle speed <output>{(speed / 100).toFixed(1)}×</output><input aria-label="Runic color cycle speed" type="range" min="20" max="200" step="10" value={speed} onChange={event => { setSpeed(Number(event.target.value)); update('dsh-runic-speed', event.target.value) }} /></label>
+        </div>
+      </div>
       <div className={css.cubeRow}>
         {CUBES.map(({ id, labelKey, Icon }) => (
           <button

@@ -912,6 +912,12 @@ describe('mapStopReason / mapUsage', () => {
       .toMatchObject({ kind: 'error', failure: { code: 'SERVER' } })
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'provider timed out' })))
       .toMatchObject({ kind: 'error', failure: { code: 'TIMEOUT' } })
+    expect(mapStopReason(assistant({
+      stopReason: 'error', errorMessage: 'Unterminated string in JSON at position 221 (line 1 column 222)',
+    }))).toMatchObject({ kind: 'error', failure: { code: 'MALFORMED_TOOL_CALL' } })
+    expect(mapStopReason(assistant({
+      stopReason: 'error', errorMessage: "Expected ',' or '}' after property value in JSON at position 199 (line 1 column 200)",
+    }))).toMatchObject({ kind: 'error', failure: { code: 'MALFORMED_TOOL_CALL' } })
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'ECONNRESET socket closed' })))
       .toMatchObject({ kind: 'error', failure: { code: 'TRANSPORT' } })
     expect(mapStopReason(assistant({
@@ -936,6 +942,19 @@ describe('mapStopReason / mapUsage', () => {
       stopReason: 'error',
       errorMessage: 'vector length limit exceeded',
     }))).toMatchObject({ kind: 'error', failure: { code: 'PI_AI_ERROR' } })
+  })
+
+  it.each([
+    // Bare mid-stream wording a local engine emits when its admission queue
+    // gives up on a busy lane, and the same rejection with the OpenAI error body
+    // and status attached. Both must stay retryable, not fall through to the
+    // fatal generic PI_AI_ERROR.
+    'inference request expired while waiting for admission',
+    '503: {"error":{"message":"inference request expired while waiting for admission","code":"request_queue_timeout"}}',
+    'request_queue_timeout',
+  ])('maps admission-queue rejection %j to a retryable code', (errorMessage) => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage })))
+      .toMatchObject({ kind: 'error', failure: { code: 'TIMEOUT' } })
   })
 
   it.each([

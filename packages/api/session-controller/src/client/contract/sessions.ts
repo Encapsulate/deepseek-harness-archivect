@@ -136,6 +136,14 @@ export interface ISessions {
     onCreated?: (childId: SessionId) => void
   }): Promise<SessionId>
   /**
+   * Permanently delete a session, its stored log, and its Workspace, archive,
+   * and pin references. Running work the Host owns is stopped first; every
+   * connected client drops the row when `api-session/removed` arrives.
+   * @param sessionId - session to delete.
+   * @returns completion; a Host refusal propagates as its Remote failure.
+   */
+  delete(sessionId: SessionId): Promise<void>
+  /**
    * Borrow an already-retained Agent-scoped Context without extending its lifetime.
    * @param id - session id.
    * @returns the live scoped Context, or undefined without a retained generation.

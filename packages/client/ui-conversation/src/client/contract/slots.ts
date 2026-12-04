@@ -371,6 +371,10 @@ export interface ComposerBarOwnerProps {
   placeholder?: string
   /** Optional content rendered above the composer surface. */
   accessory?: ReactNode
+  /** Whether the host has collapsed the whole composer chain (card, dock, meter) to a restore chip. */
+  composerMinimized?: boolean
+  /** Toggle whole-composer minimize; absent where the host offers no minimize affordance. */
+  onToggleComposerMinimized?: () => void
 }
 
 /** Package-private operations injected into the resident composer bar. */

@@ -154,6 +154,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.prefillText {
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
 .runningIcon {
   position: relative;
   display: inline-flex;

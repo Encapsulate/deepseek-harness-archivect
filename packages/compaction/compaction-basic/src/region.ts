@@ -369,6 +369,7 @@ function prepareCompaction(
     || selectedNodes.some((node, index) => node.seq !== selection.shadowedSeqs[index])) {
     throw new SurfaceChangedError('compaction: selected surface changed before summarization began')
   }
+  const shadowedRouteTokenCount = selectedNodes.reduce((total, node) => total + node.tokens, 0)
   return {
     ...selection,
     measurement,
@@ -378,8 +379,14 @@ function prepareCompaction(
     // retention, range selection, and the shrink comparison read the
     // route-priced `tokens` instead.
     shadowedTokenCount: selectedNodes.reduce((total, node) => total + node.heuristicTokens, 0),
-    shadowedRouteTokenCount: selectedNodes.reduce((total, node) => total + node.tokens, 0),
-    input: buildSummarizationInput(session, selection.shadowedSeqs),
+    shadowedRouteTokenCount,
+    input: {
+      ...buildSummarizationInput(session, selection.shadowedSeqs),
+      // Leave ample room for checkpoint framing and estimator variance. The
+      // cap also prevents a large prior checkpoint from being copied nearly
+      // verbatim during repeated manual compaction.
+      targetSummaryTokens: Math.max(256, Math.min(4_096, Math.floor(shadowedRouteTokenCount * 0.4))),
+    },
   }
 }
 

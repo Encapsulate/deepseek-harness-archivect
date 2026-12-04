@@ -12,9 +12,11 @@
 
 .dock {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  width: 100%;
   max-width: 100%;
   padding-top: 4px;
 }
@@ -35,6 +37,7 @@
   max-width: var(--dsh-composer-card-max-width);
   margin-bottom: 6px;
   padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--dsh-edge-ink) 14%, transparent);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
@@ -57,10 +60,14 @@
      drawn as the elevation hairline so it costs no layout; the shadow is the
      soft elevation tier. Fill: the input surface token (elevated in dark). */
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  /* Cold cast on the resting stroke: the composer is part of the field, not a
+     neutral plate. The live edge below carries the motion. */
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsh-edge-ink) 20%, transparent);
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-specific-input-major);
-  box-shadow: var(--dsw-elevation-soft);
+  box-shadow:
+    var(--dsw-elevation-soft),
+    0 0 22px -8px color-mix(in srgb, var(--dsh-edge-ink) 45%, transparent);
   /* The draft text follows the Settings font-size preference (the textarea,
      mirror, and backdrop all inherit from here, so the three layers stay in
      step); the line height keeps the default 10px leading via the shared px
@@ -74,6 +81,61 @@
      (see ui-theme styles/scrollbar.css for the rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* Live edge: the composer's hairline is an orbiting highlight instead of a
+   static stroke. The conic band is masked down to a 1px ring (content-box XOR
+   border-box) so the plate keeps its fill; the whole ring then drifts through
+   the field's hue wheel. Focus pulls it brighter and faster — the composer
+   answers the caret. */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  /* Two bands, half a turn apart, over a standing tint: something is always
+     crossing the edge and the border never falls back to gray between them. */
+  background:
+    conic-gradient(
+      from var(--dsh-edge-angle),
+      transparent 0 26%,
+      color-mix(in srgb, var(--dsh-edge-ink) 40%, transparent) 33%,
+      var(--dsh-edge-ink) 40%,
+      color-mix(in srgb, var(--dsh-edge-ink) 40%, transparent) 47%,
+      transparent 54%,
+      transparent 76%,
+      color-mix(in srgb, var(--dsh-edge-ink) 40%, transparent) 83%,
+      var(--dsh-edge-ink) 90%,
+      color-mix(in srgb, var(--dsh-edge-ink) 40%, transparent) 97%,
+      transparent 100%
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--dsh-edge-ink) 26%, transparent),
+      color-mix(in srgb, var(--dsh-edge-ink) 26%, transparent)
+    );
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+  opacity: 0.8;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+  animation:
+    dsh-edge-sweep 6.5s linear infinite,
+    dsh-edge-hue 6s linear infinite;
+}
+
+.card:hover::before,
+.card:focus-within::before {
+  opacity: 1;
+  animation-duration: 3.4s, 3s;
+}
+
+/* The picker state already owns a dashed ring; the live edge steps aside. */
+.card.cardWorkspaceTrigger::before {
+  opacity: 0;
 }
 
 /* No-workspace trigger state: an inset 1px dashed outline marks the card as a
@@ -325,6 +387,29 @@
   cursor: pointer;
 }
 
+.minimizeComposer {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.minimizeComposer:hover {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.minimizeComposer:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
 .add:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover-solid);
 }
@@ -399,6 +484,86 @@
   cursor: default;
 }
 
+/* Phone-width modifier control replaces hardware keys that Android software
+   keyboards do not expose. The existing primary arrow becomes modified Send
+   while armed, avoiding a second row that would obscure lower status UI. */
+.touchModifier {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .card {
+    gap: 8px;
+  }
+
+  .row {
+    flex-wrap: nowrap;
+    gap: 8px;
+    --dsh-composer-model-text-display: none;
+    --dsh-composer-model-icon-display: block;
+  }
+
+  /* The modifier pill parks on the text's shoulder on the desktop width, but
+     the phone card is too narrow to lose 76px of every line to it — the
+     placeholder broke after four words. Lift it onto the meta row instead,
+     where the right end is bare, and give the text its full measure back. */
+  .input {
+    padding-right: 12px;
+  }
+
+  .placeholder {
+    right: 12px;
+  }
+
+  /* Anchored to the card's top-right corner, out of the flow: as a flow item
+     the column flex stretched it to the full card width and it covered the
+     placeholder line. `.card` is repeated so this wins over the shared
+     `position: relative` ring anchor declared further down the sheet. */
+  .card .touchModifier {
+    display: inline-flex;
+    position: absolute;
+    z-index: 2;
+    top: -33px;
+    right: 0;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--dsw-alias-border-l2);
+    border-radius: var(--dsw-radius-sm);
+    background: var(--dsw-specific-selector);
+    color: var(--dsw-alias-label-secondary);
+    font: 600 10.5px/1 var(--dsw-font-family);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  /* Live session: there is no meta row to park the toggle on, so it floats in
+     the band over the card. Left at the raw -33px it detaches from the plate and
+     reads as a stray chip between the stats and the composer; pulling it in and
+     insetting it from the edge tucks it against the corner instead. */
+  .card[data-live] .touchModifier {
+    top: -20px;
+    right: 8px;
+  }
+
+  .touchModifierActive {
+    border-color: var(--dsw-alias-state-business-primary);
+    background: var(--dsw-alias-state-business-primary);
+    color: #fff;
+  }
+
+  .touchModifier:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.touchPrimaryActive {
+  box-shadow: 0 0 0 2px var(--dsw-alias-state-business-primary);
+}
+
 .retry {
   margin-left: 8px;
   padding: 1px 8px;
@@ -408,6 +573,79 @@
   color: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+/* Chips carry the same live edge, dormant at rest: the highlight only wakes
+   under the pointer or the keyboard. One recipe, five controls, so the toolbar
+   answers in the composer's own language. */
+.add,
+.select,
+.minimizeComposer,
+.touchModifier,
+.retry,
+.primary {
+  position: relative;
+}
+
+.add::before,
+.select::before,
+.minimizeComposer::before,
+.touchModifier::before,
+.retry::before,
+.primary::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--dsh-edge-angle),
+    transparent 0 52%,
+    color-mix(in srgb, var(--dsh-edge-ink) 45%, transparent) 70%,
+    var(--dsh-edge-ink) 84%,
+    transparent 96%
+  );
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  animation:
+    dsh-edge-sweep var(--dsh-edge-orbit) linear infinite,
+    dsh-edge-hue var(--dsh-edge-hue) linear infinite;
+}
+
+.add:not(:disabled):hover::before,
+.add:focus-visible::before,
+.select:not(:disabled):hover::before,
+.select:focus-visible::before,
+.minimizeComposer:hover::before,
+.minimizeComposer:focus-visible::before,
+.touchModifier:not(:disabled):hover::before,
+.retry:hover::before,
+.retry:focus-visible::before,
+.primary:not(:disabled):hover::before,
+.primary:focus-visible::before {
+  opacity: 1;
+}
+
+/* The send circle sits on a saturated fill: a white-hot edge, not green. */
+.primary {
+  --dsh-edge-ink: #e8fff5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card::before,
+  .add::before,
+  .select::before,
+  .minimizeComposer::before,
+  .touchModifier::before,
+  .retry::before,
+  .primary::before {
+    animation: none;
+  }
 }
 
 .standardControls { display: flex; align-items: center; gap: 12px; min-width: 0; }

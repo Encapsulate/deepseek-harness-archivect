@@ -121,6 +121,9 @@ describe('LlmRuntime', () => {
     expect(isContextWindowExceededError('input is too long for this model')).toBe(true)
     expect(isContextWindowExceededError('request too large for model context')).toBe(true)
     expect(isContextWindowExceededError('input exceeds the model context window limit')).toBe(true)
+    expect(isContextWindowExceededError(
+      'request (17813 tokens) exceeds the available context size (16128 tokens), try increasing it',
+    )).toBe(true)
   })
 
   it('does not mistake unrelated input validation for context-window overflow', () => {

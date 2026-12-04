@@ -383,15 +383,17 @@ describe('Hero chrome', () => {
   it('renders the English preview badge through the hero locale seat', () => {
     const renderSlot = vi.fn<HeroShellProps['renderSlot']>(() => null)
     const view = render(<HeroShell t={makeTranslate(en, commonEn)} renderSlot={renderSlot} />)
-    expect(view.getByText('Into the Unknown')).toBeTruthy()
-    expect(view.getByText('Preview')).toBeTruthy()
+    // The headline text is gone; the plaque carries the hero wordmark.
+    expect(view.queryByText('Into the Unknown')).toBeNull()
+    expect(view.getByText('OG')).toBeTruthy()
     expect(renderSlot).toHaveBeenCalledOnce()
     expect(renderSlot.mock.calls[0]?.[0]).toBe('conversation.hero.brand.mark')
     const brandMarkOwner = renderSlot.mock.calls[0]?.[1]
     if (brandMarkOwner === undefined || !('size' in brandMarkOwner) || !('className' in brandMarkOwner)) {
       throw new Error('hero brand-mark owner must provide size and className')
     }
-    expect(brandMarkOwner.size).toBe(34)
+    // The owner-local mark is a large lockup, not an inline glyph.
+    expect(brandMarkOwner.size).toBe(200)
     expect(brandMarkOwner.className).toBeTypeOf('string')
     expect(renderSlot.mock.calls[0]?.[2]?.fallback).toBeTruthy()
   })
@@ -424,6 +426,28 @@ describe('ConversationRoot resident composer', () => {
     })
 
     expect(dispatchCount()).toBe(before)
+  })
+
+  it('minimizes the whole composer chain and restores it from the floor chip', () => {
+    const b = mount(sessionSnapshotOf())
+    const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+    expect(seat.className).toContain('composerSeat')
+    expect(seat.className).not.toContain('composerSeatHidden')
+
+    fireEvent.click(b.view.container.querySelector('[data-composer-minimize]')!)
+
+    // The seat (card + dock + meter) leaves the flow; the chip is the only
+    // remaining composer chrome.
+    expect(seat.className).toContain('composerSeatHidden')
+    const restore = b.view.container.querySelector<HTMLElement>('[data-composer-restore]')!
+    expect(restore).not.toBeNull()
+    expect(restore.textContent).toContain(zh['composer.restore'])
+
+    fireEvent.click(restore)
+    expect(seat.className).not.toContain('composerSeatHidden')
+    expect(b.view.container.querySelector('[data-composer-restore]')).toBeNull()
+    // Restoring hands the caret straight back to the draft.
+    expect(document.activeElement).toBe(b.view.container.querySelector('[data-composer-input]'))
   })
 
   it('renders the composer inert with the blocker\u2019s own reason', () => {
@@ -547,8 +571,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.queryByRole('tablist')).toBeNull()
     expect(b.slotCalls).not.toContain('conversation.session.header.utilities')
     expect(b.slotCalls).not.toContain('conversation.session.header.actions')
-    expect(b.view.getByText('探索未至之境')).toBeTruthy()
-    expect(b.view.getByText('预览版')).toBeTruthy()
+    expect(b.view.getByText('OG')).toBeTruthy()
     expect(b.view.queryByTestId('view-chat')).toBeNull()
     // The same machine-backed textarea is live in the hero, and the
     // persistence mirror stays bound (ConversationSession mounts chrome-hidden
@@ -613,7 +636,7 @@ describe('ConversationRoot resident composer', () => {
     // blank the column for the history round-trip.
     const root = b.view.container.querySelector('[data-phase]')
     expect(root?.getAttribute('data-phase')).toBe('hero')
-    expect(b.view.getByText('探索未至之境')).toBeTruthy()
+    expect(b.view.getByText('OG')).toBeTruthy()
     expect(b.view.getByRole('textbox')).toBeTruthy()
   })
 

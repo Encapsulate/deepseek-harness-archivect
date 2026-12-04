@@ -1,4 +1,5 @@
 .root {
+  position: relative;
   box-sizing: border-box;
   flex: none;
   overflow: hidden;
@@ -20,7 +21,7 @@
     var(--dsh-composer-dock-inset)
   );
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsh-edge-ink) 16%, transparent);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
@@ -120,4 +121,43 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Live edge, dormant: the plan strip only lights up while the pointer is on it
+   (or a control inside it has focus). */
+.root::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--dsh-edge-angle),
+    transparent 0 54%,
+    color-mix(in srgb, var(--dsh-edge-ink) 45%, transparent) 72%,
+    var(--dsh-edge-ink) 84%,
+    transparent 96%
+  );
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+  animation:
+    dsh-edge-sweep var(--dsh-edge-orbit) linear infinite,
+    dsh-edge-hue var(--dsh-edge-hue) linear infinite;
+}
+
+.root:hover::before,
+.root:focus-within::before {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root::before {
+    animation: none;
+  }
 }

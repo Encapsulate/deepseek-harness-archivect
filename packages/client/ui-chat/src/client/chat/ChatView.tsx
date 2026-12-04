@@ -7,6 +7,8 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
+// Type-only: merges the modelSelection key into SessionProjectionMap for useProjection.
+import type {} from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   Button, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -127,6 +129,11 @@ export function ChatView({
     [turnNavigationItems, turnOutline],
   )
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
+  // The model this Session is actually routed to. The prefill/decode feed is a
+  // single global endpoint shared by every open chat, so the running chip needs
+  // this to tell its own generation apart from another chat's -- otherwise a
+  // chat on a different provider paints the local model's numbers.
+  const activeModelId = useProjection('modelSelection')?.next?.model
   // Workspace root off the session list row: path summaries display relative to it.
   const cwd = useSessions(s => s.byId[sessionId]?.cwd)
   const fileImages = useMemo(() => ({
@@ -277,7 +284,7 @@ export function ChatView({
                 t={t}
               />
             </MarkdownDelegateProvider>
-            {running && <RunningStatus startTime={runningStartTime} t={t} />}
+            {running && <RunningStatus startTime={runningStartTime} modelId={activeModelId} t={t} />}
             {/* No pending placeholders: questions (ui-user-questions) and approvals
                 (ApprovalPanel) both take over the composer, so a flow card would
                 double-render the same wait. */}

@@ -10,7 +10,8 @@ import type { SpeechReadiness } from './readiness.ts'
 import { Waveform } from './Waveform.tsx'
 import { VoiceSetupDialog } from './VoiceSetupDialog.tsx'
 import { NS } from './locales.ts'
-import { Button, IconCloseOutlineRegular, IconStopFillRegular, IconMicrophoneOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCloseOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular, IconSlidersTwoOutlineRegular, IconStopFillRegular, IconMicrophoneOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { readPrefs, speaker, writePrefs, type VoicePrefs } from './tts.ts'
 import css from './VoiceInput.module.css'
 
 /** Host calls injected without exposing a Cordis Context to React. */
@@ -61,6 +62,17 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
     || provider?.preparation.phase === 'waking')
   const [phase, setPhase] = useState<Phase>('idle'), [message, setMessage] = useState(''), [pending, setPending] = useState('')
   const [setupOpen, setSetupOpen] = useState(false)
+  const [prefs, setPrefs] = useState<VoicePrefs>(readPrefs)
+  const [levelsOpen, setLevelsOpen] = useState(false)
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
+  const updatePrefs = (patch: Partial<VoicePrefs>): void => {
+    const next = { ...prefsRef.current, ...patch }
+    prefsRef.current = next
+    setPrefs(next)
+    writePrefs(next)
+    if (!next.live) speaker.stop()
+  }
   useEffect(() => { if (usable) setSetupOpen(false) }, [usable])
   const current = useRef<ActiveRecording>(), generation = useRef(0)
   const expanded = phase !== 'idle'
@@ -113,6 +125,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
       if (result.value.text === '') { feedback(t('empty')); return }
       if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t('conflict')); return }
       setPhase('idle')
+      if (prefsRef.current.live) setTimeout(() => { inputActions.submit() }, 60)
     } catch (failure) {
       await disposeRecording(active.capture)
       if (run === generation.current) feedback(failureText(failure))
@@ -120,6 +133,10 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
   }
   const start = async (): Promise<void> => {
     if (!catalog || !usable || locked || current.current) return
+    speaker.stop()
+    // A cold synthesizer takes a minute to load; start it with the recording so
+    // the first reply is not delayed.
+    void fetch('api/voice-tts/warm').catch(() => undefined)
     const run = ++generation.current
     const active: ActiveRecording = { capture: createRecording(), abort: new AbortController(),
       span: inputActions.captureInsertion(), selection: catalog.selection,
@@ -142,13 +159,64 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
       if (run === generation.current) { current.current = undefined; feedback(failureText(failure)) }
     }
   }
+  // Silence detection: stop by itself shortly after speech ends, scaled by the
+  // sensitivity slider, so a spoken turn needs no second click.
+  useEffect(() => {
+    if (phase !== 'recording') return
+    const threshold = 0.006 + (1 - prefs.sensitivity / 100) * 0.054
+    let heard = false
+    let quietSince = 0
+    const timer = setInterval(() => {
+      const active = current.current
+      if (active?.phase !== 'recording') return
+      if (active.capture.amplitude() >= threshold) { heard = true; quietSince = 0; return }
+      if (!heard) return
+      if (quietSince === 0) { quietSince = performance.now(); return }
+      if (performance.now() - quietSince > 950) void finish()
+    }, 120)
+    return () => { clearInterval(timer) }
+  }, [phase, prefs.sensitivity])
+  const startRef = useRef<() => Promise<void>>(undefined)
+  startRef.current = start
+  // Hands-free loop: once a reply finishes playing, reopen the microphone.
+  useEffect(() => speaker.onChange((speaking) => {
+    if (speaking || !prefsRef.current.live) return
+    setTimeout(() => { void startRef.current?.() }, 460)
+  }), [])
   if (!expanded) return <>
-    <Tooltip label={t('dictate')} disabled={!usable} side="top" portal>
-      <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
-        aria-label={t(usable ? 'start' : 'setupPrompt.trigger')} aria-haspopup={usable ? undefined : 'dialog'}
-        onMouseDown={(event) => { event.preventDefault() }}
-        onClick={() => { if (usable) void start(); else setSetupOpen(true) }}><IconMicrophoneOutlineRegular size={18} /></Button></span>
-    </Tooltip>
+    <span className={css.controls}>
+      <Tooltip label={t('dictate')} disabled={!usable} side="top" portal>
+        <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
+          aria-label={t(usable ? 'start' : 'setupPrompt.trigger')} aria-haspopup={usable ? undefined : 'dialog'}
+          onMouseDown={(event) => { event.preventDefault() }}
+          onClick={() => { if (usable) void start(); else setSetupOpen(true) }}><IconMicrophoneOutlineRegular size={18} /></Button></span>
+      </Tooltip>
+      <Tooltip label={t(prefs.live ? 'liveOff' : 'liveOn')} side="top" portal>
+        <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" data-muted={!prefs.live || undefined}
+          aria-pressed={prefs.live} aria-label={t(prefs.live ? 'liveOff' : 'liveOn')}
+          title={t(prefs.live ? 'liveOff' : 'liveOn')}
+          onMouseDown={(event) => { event.preventDefault() }}
+          onClick={() => { updatePrefs({ live: !prefs.live }) }}>
+          {prefs.live ? <IconPauseOutlineRegular size={16} /> : <IconPlayOutlineRegular size={16} />}</Button></span>
+      </Tooltip>
+      <span className={css.levelAnchor}>
+        <Tooltip label={t('sensitivity')} side="top" portal>
+          <span className={css.triggerAnchor}><Button className={css.trigger} size="sm"
+            aria-expanded={levelsOpen} aria-label={t('sensitivity')}
+            onMouseDown={(event) => { event.preventDefault() }}
+            onClick={() => { setLevelsOpen(value => !value) }}><IconSlidersTwoOutlineRegular size={16} /></Button></span>
+        </Tooltip>
+        {levelsOpen && <>
+          <div className={css.levelScrim} onClick={() => { setLevelsOpen(false) }} />
+          <div className={css.levelPanel} role="dialog" aria-label={t('sensitivity')}>
+            <label className={css.levelLabel} htmlFor="dsh-voice-level">{t('sensitivity')}</label>
+            <input id="dsh-voice-level" className={css.levelRange} type="range" min={0} max={100} step={5}
+              value={prefs.sensitivity} onChange={(event) => { updatePrefs({ sensitivity: Number(event.target.value) }) }} />
+            <span className={css.levelHint}>{t(prefs.live ? 'liveHint' : 'liveHintOff')}</span>
+          </div>
+        </>}
+      </span>
+    </span>
     <VoiceSetupDialog open={setupOpen && !usable}
       needsInstallation={readiness.connected && provider?.location === 'host-local' && provider.preparation.phase === 'unprepared'}
       onDismiss={() => { setSetupOpen(false) }} onOpenDetails={() => { setSetupOpen(false); openSettings() }} t={t} />
