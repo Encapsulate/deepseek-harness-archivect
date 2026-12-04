@@ -52,6 +52,30 @@ export function baseId(id: string): string {
   return parseVariant(id)?.base ?? id
 }
 
+/** A trailing bare size suffix, e.g. `-16k`; only a variant when a sibling exists. */
+const BARE_SIZE = /^(.+?)-\d+k$/
+
+/**
+ * Base id of a row, resolving the bare `-<n>k` spelling against the siblings
+ * actually present. Deployments name the same model `foo`, `foo-16k`, `foo-32k`
+ * as often as they use the `-ctx-` form, and `foo-16k` is only a variant when
+ * `foo` is really in the catalog next to it.
+ * @param id - catalog model id.
+ * @param known - ids of the same provider, when available.
+ * @returns the base id.
+ */
+export function variantBase(id: string, known?: ReadonlySet<string>): string {
+  const parsed = parseVariant(id)
+  // Recurse: `foo-16k-ctx-16384-compact-25` parses to `foo-16k`, which is
+  // itself a bare-size variant of `foo`.
+  if (parsed !== null) return variantBase(parsed.base, known)
+  if (known !== undefined) {
+    const bare = BARE_SIZE.exec(id)
+    if (bare?.[1] !== undefined && known.has(bare[1])) return bare[1]
+  }
+  return id
+}
+
 /**
  * Whether two ids address the same underlying model.
  * @param left - one catalog id.

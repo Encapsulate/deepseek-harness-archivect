@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { baseId, collapse, nearest, parseVariant, representative, sameModel } from '../src/client/variants.ts'
+import { baseId, collapse, nearest, parseVariant, representative, sameModel, variantBase } from '../src/client/variants.ts'
 
 describe('variant ids', () => {
   it('splits context and compaction out of an id', () => {
@@ -19,6 +19,14 @@ describe('variant ids', () => {
 
   it('keeps a colon-namespaced base intact', () => {
     expect(parseVariant('coder:ctx-32768-compact-25')).toEqual({ base: 'coder:ctx-32768', percent: 25 })
+  })
+
+  it('treats a bare size suffix as a variant only when the base is listed', () => {
+    const known = new Set(['foo', 'foo-16k', 'foo-16k-ctx-16384-compact-25', 'bar-128k'])
+    expect(variantBase('foo-16k', known)).toBe('foo')
+    expect(variantBase('foo-16k-ctx-16384-compact-25', known)).toBe('foo')
+    expect(variantBase('bar-128k', known)).toBe('bar-128k')
+    expect(variantBase('foo-16k')).toBe('foo-16k')
   })
 
   it('compares ids by base', () => {

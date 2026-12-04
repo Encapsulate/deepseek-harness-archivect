@@ -44,7 +44,7 @@ import { orderModelProviders } from './provider-order.ts'
 import { favoriteKey, toggleFavorite, useFavoriteKeys } from './favorites.ts'
 import { modelCard, modelCardUrl, type CardVerification } from './model-cards.ts'
 import { modelLabel as describeModel } from './model-labels.ts'
-import { baseId, collapse, nearest, parseVariant } from './variants.ts'
+import { collapse, nearest, parseVariant, variantBase } from './variants.ts'
 import type { ModelKey } from './locales.ts'
 import { RestartRow } from './RestartRow.tsx'
 import { ModelContextMenu, type ModelContextAction } from './ModelContextMenu.tsx'
@@ -481,17 +481,20 @@ function runtimeProfile(provider: string, model: ModelCatalogModel): LocalRuntim
 }
 
 /**
- * Identity a picker row is deduplicated and compared by: the declared weight
- * family when there is one, otherwise the parsed base id. Families exist
- * because some deployments bake the context into the name (`-128k-q8`) where
- * the id carries no `-ctx-` part to parse.
+ * Row identity for one provider's catalog: the declared weight family when
+ * there is one, otherwise the base id resolved against that provider's own
+ * ids, so a bare `-16k` only counts as a variant when its base is really
+ * listed beside it.
  * @param provider - provider group id.
- * @param model - model or its id.
- * @returns the row identity.
+ * @param models - the provider's models.
+ * @returns identity by model id.
  */
-function identityOf(provider: string, model: ModelCatalogModel | string): string {
-  const id = typeof model === 'string' ? model : model.id
-  return LOCAL_RUNTIME_PROFILES[`${provider}/${id}`]?.family ?? baseId(id)
+function identityMap(provider: string, models: readonly ModelCatalogModel[]): Map<string, string> {
+  const known = new Set(models.map(model => model.id))
+  return new Map(models.map((model) => {
+    const family = LOCAL_RUNTIME_PROFILES[`${provider}/${model.id}`]?.family
+    return [model.id, family ?? variantBase(model.id, known)]
+  }))
 }
 
 function displayModelName(provider: string, model: ModelCatalogModel): string {
@@ -511,12 +514,13 @@ const VERIFICATION_KEY: Readonly<Record<CardVerification, ModelKey>> = {
 }
 
 function sameDisplayedModel(
+  identities: Map<string, string>,
   provider: string,
   model: string,
   current: ModelSelection | null,
 ): boolean {
   if (current === null || current.provider !== provider) return false
-  return identityOf(provider, current.model) === identityOf(provider, model)
+  return identities.get(current.model) === identities.get(model)
 }
 
 function tokenLabel(tokens: number | undefined): string {
@@ -591,6 +595,16 @@ export function ModelSelect(
 
   const residentModels = useResidentModels()
   const catalogGroups = useMemo(() => orderModelProviders(state.groups), [state.groups])
+  // Row identity per provider, computed once per catalog snapshot: collapsing
+  // and highlighting both read it, and the bare `-16k` spelling needs the
+  // provider's own id set to be recognised as a variant at all.
+  const identities = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const group of catalogGroups) {
+      for (const [modelId, identity] of identityMap(group.id, group.models)) map.set(modelId, identity)
+    }
+    return map
+  }, [catalogGroups])
   const catalogChoices = useMemo(() => catalogGroups.flatMap(group =>
     group.models.map(model => ({
       group,
@@ -611,7 +625,7 @@ export function ModelSelect(
     ...group,
     // A declared family is the stronger identity: some families bake their
     // context into the name (`-128k`), so parsing alone would split them.
-    models: collapse(group.models, model => identityOf(group.id, model)),
+    models: collapse(group.models, model => identities.get(model.id) ?? model.id),
   })), [catalogGroups])
   const choices = useMemo(() => groups.flatMap(group =>
     group.models.map(model => ({
@@ -665,7 +679,7 @@ export function ModelSelect(
     provider: row.provider, model: row.model.id,
   }))), [filteredGroups])
   const currentVisibleIndex = visibleModels.findIndex(model =>
-    sameDisplayedModel(model.provider, model.model, state.current))
+    sameDisplayedModel(identities, model.provider, model.model, state.current))
   const activeModelIndex = Math.min(highlightedIndex ?? Math.max(0, currentVisibleIndex), visibleModels.length - 1)
   // Opening the picker should land on what is actually loaded, not on the
   // session's configured model: those differ whenever a route was switched
@@ -692,9 +706,9 @@ export function ModelSelect(
   const runtimeProfiles = useMemo(() => {
     if (state.current === null || currentRuntime === undefined) return []
     const { provider, model } = state.current
-    const identity = identityOf(provider, model)
+    const identity = identities.get(model) ?? model
     return (catalogGroups.find(group => group.id === provider)?.models ?? [])
-      .filter(candidate => identityOf(provider, candidate) === identity)
+      .filter(candidate => (identities.get(candidate.id) ?? candidate.id) === identity)
   }, [catalogGroups, currentRuntime, state.current])
   const contextChoices = [...new Set(runtimeProfiles.map(model => runtimeProfile(state.current?.provider ?? '', model).contextWindow)
     .filter(value => value > 0))].sort((a, b) => a - b)
@@ -1133,12 +1147,11 @@ export function ModelSelect(
    */
   const chooseVariant = (wanted: { context?: number | undefined; percent?: number | undefined }): void => {
     if (state.current === null) return
-    const identity = identityOf(state.current.provider, state.current.model)
     const id = nearest(runtimeProfiles.map(model => ({
       id: model.id,
       context: runtimeProfile(state.current?.provider ?? '', model).contextWindow,
       percent: parseVariant(model.id)?.percent,
-    })), { base: identity, context: wanted.context, percent: wanted.percent })
+    })), { base: state.current.model, context: wanted.context, percent: wanted.percent })
     const matching = runtimeProfiles.find(model => model.id === id)
     if (matching !== undefined) chooseRuntimeProfile(matching)
   }
@@ -1368,7 +1381,7 @@ export function ModelSelect(
                     >
                       {group.rows.map(({ provider, model }) => {
                         const index = modelIndex++
-                        const selected = sameDisplayedModel(provider, model.id, state.current)
+                        const selected = sameDisplayedModel(identities, provider, model.id, state.current)
                         const rowKey = favoriteKey(provider, model.id, runtimeProfile(provider, model).family)
                         const starred = favorites.has(rowKey)
                         return (
@@ -1414,7 +1427,7 @@ export function ModelSelect(
                               )}
                             </span>
                             <span className={css.check}>
-                              {pending !== null && sameDisplayedModel(provider, model.id, pending)
+                              {pending !== null && sameDisplayedModel(identities, provider, model.id, pending)
                                 ? <StateDot state="ongoing" />
                                 : selected ? <IconCheckOutlineRegular /> : null}
                             </span>
