@@ -32,7 +32,9 @@
   border-radius: 999px;
   corner-shape: round;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  /* The matrix field's own colour carries the readings; the labels take its inverse so a title can
+     never be mistaken for a number. */
+  color: var(--dsw-alias-brand-primary);
   font: inherit;
   font-variant-numeric: tabular-nums;
   line-height: inherit;
@@ -61,6 +63,8 @@ button.pill[aria-expanded='true'] {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* inverse of the matrix colour: the label is the quiet half of the pair */
+  color: var(--dsw-alias-brand-primary-invert);
 }
 
 .sep {
