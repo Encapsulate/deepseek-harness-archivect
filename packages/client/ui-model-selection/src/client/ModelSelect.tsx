@@ -823,6 +823,7 @@ export function ModelSelect(
   const [mayaNote, setMayaNote] = useState<string | null>(null)
   const mayaSelected = state.current?.provider === 'maya-qwen4-local'
     || state.current?.provider === 'maya-dsv41-local'
+    || state.current?.provider === 'maya-coder-local'
   useEffect(() => {
     if (!mayaSelected) return
     let live = true
