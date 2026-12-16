@@ -1,6 +1,6 @@
 /** DeepSeek Files API upload reuse, invalidation, and quota recovery. @module dsh-llm-deepseek/file-store */
 
-import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
+import type { ImageMediaType, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { DeepSeekFilesClient, isFilesQuotaError } from './files-api.ts'
 import type { DeepSeekFileId } from './file-id.ts'
@@ -102,7 +102,7 @@ function waitForUpload(operation: SharedUpload, signal: AbortSignal | undefined)
   })
 }
 
-function extension(mediaType: RequestImageAttachment['mediaType']): 'png' | 'jpeg' | 'webp' | 'gif' {
+function extension(mediaType: ImageMediaType): 'png' | 'jpeg' | 'webp' | 'gif' {
   switch (mediaType) {
     case 'image/png': return 'png'
     case 'image/jpeg': return 'jpeg'
@@ -111,10 +111,18 @@ function extension(mediaType: RequestImageAttachment['mediaType']): 'png' | 'jpe
   }
 }
 
+/** The Files API upload path is raster-only; video blocks never enter the DeepSeek image route. */
+function rasterMediaType(version: RequestImageAttachment): ImageMediaType {
+  if (version.mediaType.startsWith('video/')) {
+    throw new LlmError('DeepSeek Files API upload does not accept video attachments.', 'UNSUPPORTED_CONTENT')
+  }
+  return version.mediaType as ImageMediaType
+}
+
 function filename(version: RequestImageAttachment): string {
   const attachment = String(version.attachment.attachmentId).slice('sha256:'.length, 'sha256:'.length + 16)
   const variant = String(version.variantId).slice('sha256:'.length, 'sha256:'.length + 8)
-  return `${OWNED_FILE_PREFIX}${attachment}-${variant}.${extension(version.mediaType)}`
+  return `${OWNED_FILE_PREFIX}${attachment}-${variant}.${extension(rasterMediaType(version))}`
 }
 
 /** User-scoped durable file-id reuse for the DeepSeek route. */
@@ -204,7 +212,7 @@ export class DeepSeekFileStore {
     const upload = async (): Promise<DeepSeekUploadRecord> => {
       const remote = await client.upload({
         data: version.data,
-        mediaType: version.mediaType,
+        mediaType: rasterMediaType(version),
         filename: filename(version),
         expiresAfterSeconds: policy.expiresAfterSeconds,
         signal,

@@ -18,7 +18,7 @@ import type {
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-file-upload/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ImageMediaType } from '@deepseek-ai/dsh-attachment'
+import type { MediaType } from '@deepseek-ai/dsh-attachment'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
@@ -308,7 +308,7 @@ export class ConversationController extends Service implements IConversation {
    */
   createDrafts(sessionId: SessionId, files: readonly File[]): readonly ComposerAttachment[] {
     return files.map((file) => {
-      if (isImageMediaType(file.type)) {
+      if (isMediaDraftType(file.type)) {
         const attachment = browserDraftAttachment(file)
         this.draftAttachments.set(attachment.id, attachment)
         probeDimensions(attachment)
@@ -575,19 +575,22 @@ export class ConversationController extends Service implements IConversation {
   /** Canonical base64 wire form of one browser image file. */
   private async encodeImage(file: File): Promise<Omit<Extract<SubmitAttachment, { type: 'image' }>, 'type'>> {
     return {
-      mediaType: imageMediaType(file.type),
+      mediaType: mediaTypeOf(file.type),
       data: await base64ImageOf(file),
       ...(file.name === '' ? {} : { name: file.name }),
     }
   }
 }
 
-function imageMediaType(value: string): ImageMediaType {
+function mediaTypeOf(value: string): MediaType {
   switch (value) {
     case 'image/png':
     case 'image/jpeg':
     case 'image/webp':
     case 'image/gif':
+    case 'video/mp4':
+    case 'video/webm':
+    case 'video/quicktime':
       return value
     default:
       throw new UnsupportedImageMediaTypeError(value)
@@ -601,6 +604,20 @@ function imageMediaType(value: string): ImageMediaType {
  */
 export function isImageMediaType(value: string): boolean {
   return value === 'image/png' || value === 'image/jpeg' || value === 'image/webp' || value === 'image/gif'
+}
+
+/**
+ * Whether a browser-declared MIME selects the media draft path.
+ *
+ * Video travels the same durable path as images: its bytes ride the prompt and the provider samples
+ * frames itself. Routing a container to the file path instead stores it as an opaque file the model
+ * never sees, which is why a dropped recording produced confident descriptions of nothing.
+ * @param value - the browser's declared MIME type.
+ * @returns whether the file is a raster image or a video container.
+ */
+export function isMediaDraftType(value: string): boolean {
+  return isImageMediaType(value)
+    || value === 'video/mp4' || value === 'video/webm' || value === 'video/quicktime'
 }
 
 function revokePreview(url: string): void {

@@ -41,7 +41,12 @@ const MAX_MISSED_HEARTBEATS = 2
 
 /** Own the no-server WebSocket acceptor and every active logical stream. */
 export class RemoteStreamMuxServer {
-  private readonly server = new WebSocketServer({ noServer: true })
+  /**
+   * Media rides the prompt as base64, so one message carries ~1.33x the file size. The ws default
+   * of 100 MiB rejects anything past a short clip; 512 MiB admits a few hundred megabytes of video
+   * while still bounding a single frame. Larger inputs need the chunked upload path.
+   */
+  private readonly server = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 * 1024 })
   private readonly connections = new Set<Promise<void>>()
   private readonly missedHeartbeats = new WeakMap<WebSocket, number>()
   private heartbeatTimer: NodeJS.Timeout | undefined

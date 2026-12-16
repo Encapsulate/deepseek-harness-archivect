@@ -94,7 +94,10 @@ export async function supportsAcpImagePrompts(
   const attachments = ctx.get('attachments')
   const llm = ctx.get('llm')
   if (attachments === undefined || llm === undefined || provider === undefined || model === undefined) return false
-  if (!attachments.imageLimits.mediaTypes.some(mediaType => IMAGE_MEDIA_TYPES.includes(mediaType))) return false
+  // The limits list covers containers too; this gate asks only whether a raster is accepted.
+  if (!attachments.imageLimits.mediaTypes.some(mediaType =>
+    IMAGE_MEDIA_TYPES.includes(mediaType as ImageMediaType),
+  )) return false
   try {
     const info = await llm.resolveModelInfo(provider, model)
     return info.inputModalities?.includes('image') === true

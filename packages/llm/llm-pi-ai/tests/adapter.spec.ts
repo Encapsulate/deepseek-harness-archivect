@@ -8,6 +8,7 @@ import type {
   RequestImageAttachment,
   SaveImageAttachment,
   StoredImageAttachment,
+  ImageMediaType,
 } from '@deepseek-ai/dsh-attachment'
 import LlmRuntime, { createToolResultMessage, createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, userAgent } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
@@ -262,7 +263,7 @@ describe('PiAiAdapter provider routing', () => {
         variantId: ImageVariantId(`sha256:${'b'.repeat(64)}`),
         attachment: value,
         data: Uint8Array.of(1),
-        mediaType: value.mediaType,
+        mediaType: value.mediaType as ImageMediaType,
         bytes: 1,
         width: value.width,
         height: value.height,

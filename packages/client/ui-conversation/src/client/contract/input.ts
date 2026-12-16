@@ -1,3 +1,4 @@
+import type { MediaType } from '@deepseek-ai/dsh-attachment'
 /**
  * Frozen input-machine contract. Types
  * only. Three-tier visibility: business packages see InputState via the
@@ -17,7 +18,7 @@ import type { InputSubmitMode, MessageSubmission } from './composer-submission.t
 export type SubmitAttachment =
   | {
     readonly type: 'image'
-    readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+    readonly mediaType: MediaType
     readonly data: string
     readonly name?: string
   }

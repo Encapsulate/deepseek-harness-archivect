@@ -323,7 +323,8 @@ export function applyReadImageTool(ctx: Context): void {
         path: target.displayPath,
         image: {
           attachmentId: ref.attachmentId,
-          mediaType: ref.mediaType,
+          // This tool reads and decodes rasters only; a video container never reaches this branch.
+          mediaType: ref.mediaType as ImageMediaType,
           bytes: ref.bytes,
           width: ref.width,
           height: ref.height,

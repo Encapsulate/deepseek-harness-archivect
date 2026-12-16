@@ -9,7 +9,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
-import { ImageVariantId } from '@deepseek-ai/dsh-attachment'
+import { ImageVariantId, type ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { resolveAdapterOptions } from '@deepseek-ai/dsh-llm-deepseek'
 import { inlineImages } from '@deepseek-ai/dsh-llm-deepseek/src/images.ts'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -37,7 +37,7 @@ class ScriptedAdapter extends LlmAdapter {
         projectOffloadedImages(options.messages, ref => offloadedImageText(ref)),
         new Map([image('first').attachment].map(ref => [ref.attachmentId, {
           variantId: ImageVariantId(`sha256:${'b'.repeat(64)}`), attachment: ref,
-          data: new Uint8Array(ref.bytes), mediaType: ref.mediaType, bytes: ref.bytes,
+          data: new Uint8Array(ref.bytes), mediaType: ref.mediaType as ImageMediaType, bytes: ref.bytes,
           width: ref.width, height: ref.height, depth: 'uchar', space: 'srgb', hasAlpha: false,
         }])),
         resolveAdapterOptions({ maxInlineRequestImageBytes: 1, inlineImageOffloadByteQuantum: 1 }),

@@ -3,6 +3,7 @@ import { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type {
   AttachmentStore,
   ImageAttachmentRef,
+  ImageMediaType,
   ImageRequestTarget,
   RequestImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
@@ -32,7 +33,7 @@ function requestImage(value: ImageAttachmentRef, data: Uint8Array): RequestImage
     variantId: ImageVariantId(`sha256:${'b'.repeat(64)}`),
     attachment: value,
     data,
-    mediaType: value.mediaType,
+    mediaType: value.mediaType as ImageMediaType,
     bytes: data.byteLength,
     width: value.width,
     height: value.height,
@@ -568,5 +569,60 @@ describe('pi-ai system prompt source', () => {
     }
     expect(toPiContext(options)).toEqual(expected)
     await expect(toPiContext(options, imageContext(attachments))).resolves.toEqual(expected)
+  })
+})
+
+describe('Venice placeholder-token guard', () => {
+  const native = '<｜deepseek_image｜>'
+  const neutralized = '＜｜deepseek_image｜＞'
+
+  it.each([false, true])('sanitizes user and replayed assistant text (images path: %s)', async (withImages) => {
+    const options: GenerateOptions = {
+      provider: 'venice',
+      model: 'deepseek-v4.1-flash',
+      messages: [
+        user([{ type: 'text', text: `quote: ${native}` }]),
+        history('assistant', [{ type: 'text', text: `saw ${native} in the picture` }]),
+        user([{ type: 'text', text: 'continue' }]),
+      ],
+    }
+    const context = withImages
+      ? await toPiContext(options, imageContext(attachments))
+      : toPiContext(options)
+    const texts = context.messages.flatMap(message =>
+      typeof message.content === 'string'
+        ? [message.content]
+        : message.content.filter(block => block.type === 'text').map(block => (block as { text: string }).text))
+    expect(texts.join('\n')).not.toContain(native)
+    expect(texts[0]).toContain(neutralized)
+    expect(texts[1]).toContain(neutralized)
+  })
+
+  it.each([
+    '<｜deepseek_image｜>', '<|deepseek_image|>', '<｜deepseek_image|>', '<|deepseek_image｜>',
+    '＜|deepseek_image|＞', '<|DEEPSEEK_IMAGE|>',
+  ])('neutralizes every width mix: %s', (token) => {
+    const options: GenerateOptions = {
+      provider: 'venice',
+      model: 'deepseek-v4.1-flash',
+      messages: [user([{ type: 'text', text: `quote ${token}` }])],
+    }
+    const context = toPiContext(options)
+    const first = context.messages[0]
+    const text = typeof first?.content === 'string' ? first.content : ''
+    expect(text).toBe(`quote ${neutralized}`)
+  })
+
+  it('leaves other providers untouched', () => {
+    const options: GenerateOptions = {
+      provider: 'openai',
+      model: 'gpt-4.1',
+      messages: [history('assistant', [{ type: 'text', text: native }])],
+    }
+    const context = toPiContext(options)
+    const assistant = context.messages[0]
+    expect(typeof assistant?.content === 'string' ? assistant.content : assistant?.content[0]).toEqual(
+      typeof assistant?.content === 'string' ? native : { type: 'text', text: native },
+    )
   })
 })

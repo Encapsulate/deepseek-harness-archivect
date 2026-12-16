@@ -88,6 +88,13 @@ export interface ImageBlock {
   offloaded?: true
 }
 
+/** A video attachment riding the same durable service as images; providers sample its frames. */
+export interface VideoBlock {
+  type: 'video'
+  /** Immutable bytes and media type owned by the attachment service. */
+  attachment: ImageAttachmentRef
+}
+
 /**
  * A durable verbatim file reference, valid in user content. Files never reach
  * a provider natively: request assembly projects every occurrence to
@@ -138,6 +145,7 @@ export interface ContentBlockMap {
   'text': TextBlock
   'reasoning': ReasoningBlock
   'image': ImageBlock
+  'video': VideoBlock
   'file': FileBlock
   'tool-call': ToolCallBlock
   'tool-addition': ToolAdditionBlock

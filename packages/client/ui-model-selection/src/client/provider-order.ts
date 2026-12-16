@@ -9,6 +9,9 @@ function providerRank(id: string): number {
   if (id === 'deepseek-account') return 0
   if (id === 'deepseek-official') return 1
   if (id === 'qwen3-4b-gpu') return 2
+  // Maya holds the resident GPU model, so it leads the local families; without its own tier it
+  // fell through to the catch-all rank and sorted below Strata in every picker.
+  if (id.startsWith('maya')) return 2
   if (id.startsWith('strata') || id.startsWith('flash-next') || id.startsWith('swift27')
     || id.startsWith('inkling') || id.startsWith('humming') || id === 'ollama-local') return 3
   if (id === 'cpu-local') return 4

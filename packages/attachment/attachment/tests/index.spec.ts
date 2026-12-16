@@ -63,7 +63,7 @@ class RecordingStore extends AttachmentStore {
       variantId: ImageVariantId(`sha256:${String(ref.bytes).padStart(64, '0')}`),
       attachment: ref,
       data: Uint8Array.of(ref.bytes),
-      mediaType: ref.mediaType,
+      mediaType: ref.mediaType as ImageMediaType,
       bytes: 1,
       width: ref.width,
       height: ref.height,

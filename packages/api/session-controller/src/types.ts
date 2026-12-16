@@ -2,7 +2,7 @@
 import type { NativeFileApplication } from '@deepseek-ai/dsh-native-command/types'
 
 import type {
-  AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType,
+  AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, MediaType,
 } from '@deepseek-ai/dsh-attachment'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { LlmAttemptId, MessageId } from '@deepseek-ai/dsh-llm/brand'
@@ -90,7 +90,7 @@ export type PromptContentPart =
   | { readonly type: 'text'; readonly text: string }
   | {
     readonly type: 'image'
-    readonly mediaType: ImageMediaType
+    readonly mediaType: MediaType
     readonly data: string
     readonly name?: string
   }

@@ -6,7 +6,9 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { contentHasImage, IMAGE_OFFLOAD_REQUIRED_CODE, LlmError, offloadedImageText, projectOffloadedImages, requestImageHandleText, requiredImageOffload } from '@deepseek-ai/dsh-llm'
+import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock, GenerateOptions, ImageAttachmentAccessResolver, Message, RequestMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { INLINE_MEDIA_LIMIT_BYTES } from '@deepseek-ai/dsh-attachment'
 import type {
   AttachmentId,
   AttachmentStore,
@@ -14,7 +16,9 @@ import type {
   ImageRequestTarget,
   RequestImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
-import type { Context as PiContext, ImageContent, Message as PiMessage, TextContent, Tool as PiTool } from '@earendil-works/pi-ai'
+import type {
+  Context as PiContext, ImageContent, Message as PiMessage, TextContent, Tool as PiTool, VideoContent,
+} from '@earendil-works/pi-ai'
 import { toPiAssistant } from './replay.ts'
 import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
 import { DEFAULT_REQUEST_IMAGE_MAX_BYTES, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET } from './config.ts'
@@ -27,10 +31,18 @@ function flattenText(message: RequestMessage): string {
     .join('')
 }
 
-/** Neutralize multimodal placeholder syntax that Venice rejects in plain text. */
+/**
+ * Neutralize multimodal placeholder syntax that Venice rejects in plain text: its API answers 400
+ * "unsupported multimodal content: image placeholder token in message text". The rejected spelling
+ * is the model's native `<｜deepseek_image｜>` (fullwidth bars, ASCII angles) - the provider emits it
+ * when it views an image, and its own error text quotes it, so pasted error reports re-poison the
+ * session. Match every width mix of bars and angles; the all-ASCII spelling alone does not trip the
+ * validator but is neutralized too so history stays uniform. Tool-call arguments are not validated
+ * by the provider and stay byte-exact.
+ */
 function sanitizeVeniceText(text: string): string {
   return text
-    .replace(/<｜deepseek_image｜>/gu, '＜｜deepseek_image｜＞')
+    .replace(/[<＜][|｜]deepseek_image[|｜][>＞]/giu, '＜｜deepseek_image｜＞')
     .replace(/<<image>>/giu, '＜＜image＞＞')
     .replace(/<image>/giu, '＜image＞')
     .replace(/\[image\]/giu, '［image］')
@@ -46,7 +58,7 @@ function providerText(provider: string, text: string): string {
 function toolResultOf(
   message: Extract<Message, { role: 'tool' }>,
   toolNames: Map<ToolCallId, string>,
-  content: string | (TextContent | ImageContent)[],
+  content: string | (TextContent | ImageContent | VideoContent)[],
 ): PiMessage {
   return {
     role: 'toolResult',
@@ -77,13 +89,52 @@ function assertSupportedHistory(messages: readonly RequestMessage[]): void {
   }
 }
 
+/**
+ * Model-visible description of one attached file.
+ *
+ * Video is called out with the command that turns it into frames: the model cannot watch a
+ * recording, and sampling stills is both cheaper and exactly what it consumes anyway.
+ * @param ref - durable file reference.
+ * @param path - absolute host path when the store is locally backed.
+ * @returns one line naming the file, its size, and how to read it.
+ */
+function fileAttachmentText(ref: FileAttachmentRef, path: string | undefined): string {
+  const size = ref.bytes >= 1_048_576
+    ? `${(ref.bytes / 1_048_576).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(ref.bytes / 1024))} KB`
+  const head = `Attached file "${ref.name}" (${size}).`
+  if (path === undefined) return head
+  if (/\.(mp4|webm|mov|mkv|avi|m4v)$/iu.test(ref.name)) {
+    // Container metadata describes the encoding, not the contents. Name the exact command and the
+    // reading step, because a model handed only a path inspects the container and stops there.
+    return `${head} Local path: ${path}. This is a video file: its container metadata says nothing `
+      + 'about what it shows. To see the contents, run '
+      + `\`vframes "${path}" --sheet\` and then read the images it writes.`
+  }
+  return `${head} Local path: ${path}`
+}
+
+/** Filename suffixes the engine accepts as video. */
+const VIDEO_NAME = /\.(mp4|webm|mov|mkv|avi|m4v)$/iu
+
+/** Container media type implied by a video filename. */
+function videoMediaType(name: string): string {
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+  if (ext === 'webm' || ext === 'mkv') return 'video/webm'
+  if (ext === 'mov' || ext === 'm4v') return 'video/quicktime'
+  return 'video/mp4'
+}
+
 function userContent(
   blocks: readonly ContentBlock[],
   requestImages: ReadonlyMap<AttachmentId, RequestImageAttachment>,
   resolveImageAccess: ImageAttachmentAccessResolver,
   transformText: (text: string) => string = value => value,
-): string | (TextContent | ImageContent)[] {
-  const content: (TextContent | ImageContent)[] = []
+  resolveMediaUrl?: (ref: ImageAttachmentRef) => string | undefined,
+  resolveFilePath?: (ref: FileAttachmentRef) => string | undefined,
+  resolveFileUrl?: (ref: FileAttachmentRef) => string | undefined,
+): string | (TextContent | ImageContent | VideoContent)[] {
+  const content: (TextContent | ImageContent | VideoContent)[] = []
   for (const block of blocks) {
     switch (block.type) {
       case 'text':
@@ -95,10 +146,58 @@ function userContent(
           type: 'text',
           text: requestImageHandleText(block.attachment, version, resolveImageAccess(block.attachment)),
         })
+        if (version.mediaType.startsWith('video/')) {
+          // A video attached through the media path arrives as an image-shaped block. It must reach
+          // the provider as video, or the block is dropped and the model describes the filename.
+          const streamed = version.bytes > INLINE_MEDIA_LIMIT_BYTES ? resolveMediaUrl?.(block.attachment) : undefined
+          content.push({
+            type: 'video',
+            data: streamed === undefined ? Buffer.from(version.data).toString('base64') : '',
+            mimeType: version.mediaType,
+            ...(streamed === undefined ? {} : { url: streamed }),
+          })
+        } else {
+          content.push({
+            type: 'image',
+            data: Buffer.from(version.data).toString('base64'),
+            mimeType: version.mediaType,
+          })
+        }
+        break
+      }
+      case 'video': {
+        // Video rides the same attachment service as images; the provider gets `video_url` and samples
+        // its own frames (Qwen's card documents fps=2 and a frame budget, not a pre-extracted still).
+        const version = requestImages.get(block.attachment.attachmentId) as RequestImageAttachment
         content.push({
-          type: 'image',
-          data: Buffer.from(version.data).toString('base64'),
+          type: 'text',
+          text: requestImageHandleText(block.attachment, version, resolveImageAccess(block.attachment)),
+        })
+        // Above the inline threshold a URL lets the engine stream the object with ranged GETs;
+        // base64 would hold ~1.33x the file in JSON text and exhaust the heap before inference.
+        const streamed = version.bytes > INLINE_MEDIA_LIMIT_BYTES ? resolveMediaUrl?.(block.attachment) : undefined
+        content.push({
+          type: 'video',
+          data: streamed === undefined ? Buffer.from(version.data).toString('base64') : '',
           mimeType: version.mediaType,
+          ...(streamed === undefined ? {} : { url: streamed }),
+        })
+        break
+      }
+      case 'file': {
+        const name = block.attachment.name
+        const videoUrl = VIDEO_NAME.test(name) ? resolveFileUrl?.(block.attachment) : undefined
+        if (videoUrl !== undefined) {
+          // The engine samples video itself, so it receives a fetchable source rather than bytes
+          // inline: a multi-gigabyte recording cannot ride a request body.
+          content.push({ type: 'text', text: `Video "${name}".` })
+          content.push({ type: 'video', data: '', mimeType: videoMediaType(name), url: videoUrl })
+          break
+        }
+        // Any other file is only useful if the model can name it.
+        content.push({
+          type: 'text',
+          text: fileAttachmentText(block.attachment, resolveFilePath?.(block.attachment)),
         })
         break
       }
@@ -111,6 +210,11 @@ function userContent(
   return content
 }
 
+/**
+ * Collect the attachment refs this request must fetch bytes for. Video is included: without it the
+ * map lookup misses and the block reaches pi-ai with no payload, which previously let a model
+ * describe a recording from its filename alone.
+ */
 function collectImageRefs(
   blocks: readonly ContentBlock[],
   refs: Map<AttachmentId, ImageAttachmentRef>,
@@ -118,7 +222,9 @@ function collectImageRefs(
   for (const block of blocks) {
     if (block.type === 'image') {
       if (block.offloaded !== true) refs.set(block.attachment.attachmentId, block.attachment)
+      continue
     }
+    if (block.type === 'video') refs.set(block.attachment.attachmentId, block.attachment)
   }
 }
 
@@ -193,12 +299,21 @@ function appendAssistant(
   messages: PiMessage[],
   toolNames: Map<ToolCallId, string>,
   onReplayDegrade?: (reason: string) => void,
+  transformText: (text: string) => string = value => value,
 ): void {
   const assistant = toPiAssistant(message, onReplayDegrade)
-  for (const block of assistant.content) {
+  // The model itself emits placeholder tokens when it views images, so replayed
+  // assistant text and thinking must pass the same provider guard as user text;
+  // otherwise one vision turn poisons every later replay of the session.
+  const content = assistant.content.map((block) => {
+    if (block.type === 'text') return { ...block, text: transformText(block.text) }
+    if (block.type === 'thinking') return { ...block, thinking: transformText(block.thinking) }
+    return block
+  })
+  for (const block of content) {
     if (block.type === 'toolCall') toolNames.set(brandString<ToolCallId>(block.id), block.name)
   }
-  messages.push(assistant)
+  messages.push({ ...assistant, content })
 }
 
 /** Append the system and assistant roles both context builders treat identically; true when consumed. */
@@ -216,7 +331,7 @@ function appendSystemOrAssistant(
     return true
   }
   if (message.role === 'assistant') {
-    appendAssistant(message, messages, toolNames, onReplayDegrade)
+    appendAssistant(message, messages, toolNames, onReplayDegrade, transformText)
     return true
   }
   return false
@@ -248,6 +363,21 @@ export interface PiImageRequestContext {
   attachments: AttachmentStore
   /** Resolve current tool access separately from deterministic request-image versions. */
   resolveImageAccess: ImageAttachmentAccessResolver
+  /**
+   * Absolute URL where the durable store serves one attachment over HTTP; undefined when no
+   * webserver is mounted, which leaves every video inlined as base64.
+   */
+  resolveMediaUrl?: (ref: ImageAttachmentRef) => string | undefined
+  /**
+   * Absolute host path of one attached file, when the store is locally backed. Model-facing tools
+   * run on this host, so a file the model cannot name is a file it cannot open.
+   */
+  resolveFilePath?: (ref: FileAttachmentRef) => string | undefined
+  /**
+   * Absolute URL where the durable store serves one file over HTTP. Uploaded video reaches the
+   * engine through this: the engine samples frames itself, so it needs a fetchable source.
+   */
+  resolveFileUrl?: (ref: FileAttachmentRef) => string | undefined
   /** Request-level bound on the base64-encoded payload of retained images; omission leaves the bound unchecked. */
   maxRequestImageBytes?: number
   /** Route pixel and raw encoded-byte budgets. */
@@ -313,17 +443,18 @@ async function toPiContextWithImages(
   images: PiImageRequestContext,
   onReplayDegrade?: (reason: string) => void,
 ): Promise<PiContext> {
-  const { attachments, resolveImageAccess, maxRequestImageBytes } = images
+  const { attachments, resolveImageAccess, maxRequestImageBytes, resolveMediaUrl, resolveFilePath, resolveFileUrl } = images
   const requestImagePolicy = images.requestImagePolicy ?? {
     maxPixels: DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
     maxBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
   }
   assertSupportedHistory(options.messages)
   const split = splitSystemPrompt(options)
-  const requestImages = await prepareRequestImages(split.messages, attachments, requestImagePolicy, options.signal)
+  const expandedMessages = split.messages
+  const requestImages = await prepareRequestImages(expandedMessages, attachments, requestImagePolicy, options.signal)
   if (maxRequestImageBytes !== undefined) {
     const offloadImages = requiredImageOffload(
-      split.messages,
+      expandedMessages,
       { representation: 'base64', maxBytes: maxRequestImageBytes },
       block => (requestImages.get(block.attachment.attachmentId) as RequestImageAttachment).bytes,
     )
@@ -336,7 +467,7 @@ async function toPiContextWithImages(
     }
   }
   const exactMessages = projectOffloadedImages(
-    split.messages,
+    expandedMessages,
     ref => offloadedImageText(ref, resolveImageAccess(ref)),
   )
   const toolNames = new Map<ToolCallId, string>()
@@ -346,10 +477,22 @@ async function toPiContextWithImages(
   for (const message of exactMessages) {
     if (appendSystemOrAssistant(message, messages, toolNames, onReplayDegrade, transformText)) continue
     if (message.role === 'tool') {
-      messages.push(toolResultOf(message, toolNames, userContent(message.content, requestImages, resolveImageAccess, transformText)))
+      messages.push(toolResultOf(
+        message,
+        toolNames,
+        userContent(message.content, requestImages, resolveImageAccess, transformText, resolveMediaUrl, resolveFilePath, resolveFileUrl),
+      ))
       continue
     }
-    const content = userContent(message.content, requestImages, resolveImageAccess, transformText)
+    const content = userContent(
+      message.content,
+      requestImages,
+      resolveImageAccess,
+      transformText,
+      resolveMediaUrl,
+      resolveFilePath,
+      resolveFileUrl,
+    )
     messages.push({ role: 'user', content, timestamp: 0 })
   }
 

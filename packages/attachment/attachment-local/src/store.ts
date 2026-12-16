@@ -17,6 +17,7 @@ import type {
 import { normalizeImage } from './normalization.ts'
 import type { NormalizationPolicy } from './normalization.ts'
 import { detectImage, probeImage } from './image.ts'
+import type { MediaType } from '@deepseek-ai/dsh-attachment'
 import type { DetectedImage } from './image.ts'
 
 const ID_PATTERN = /^sha256:([a-f0-9]{64})$/
@@ -53,12 +54,32 @@ export function normalizedImagePath(root: string, ref: ImageAttachmentRef): stri
   return join(root, 'objects', sha256.slice(0, 2), sha256)
 }
 
+/** ISO-BMFF `ftyp` brands for mp4/mov, or EBML magic for WebM. */
+function looksLikeVideo(data: Uint8Array, mediaType: string): boolean {
+  if (mediaType === 'video/webm') {
+    return data.byteLength > 4 && data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3
+  }
+  if (data.byteLength < 12) return false
+  return data[4] === 0x66 && data[5] === 0x74 && data[6] === 0x79 && data[7] === 0x70   // "ftyp"
+}
+
+/** Video is pass-through and reports no intrinsic dimensions, so it does not share `DetectedImage`. */
+type InspectedMedia = DetectedImage | { mediaType: MediaType; width: number; height: number; hasAlpha: boolean }
+
 async function inspectMetadata(
   data: Uint8Array,
   declaredMediaType: ImageAttachmentRef['mediaType'],
   limits: ImageAttachmentLimits,
-): Promise<DetectedImage> {
-  if (data.byteLength === 0) throw new AttachmentError('Image is empty.', 'INVALID_IMAGE')
+): Promise<InspectedMedia> {
+  if (data.byteLength === 0) throw new AttachmentError('Attachment is empty.', 'INVALID_IMAGE')
+  // Video is pass-through: no raster decode, no normalization, no intrinsic dimensions. The container is
+  // checked by its magic so a mislabelled file cannot reach a provider as a broken data URI.
+  if (declaredMediaType.startsWith('video/')) {
+    if (!looksLikeVideo(data, declaredMediaType)) {
+      throw new AttachmentError('Declared video type does not match its bytes.', 'IMAGE_TYPE_MISMATCH')
+    }
+    return { mediaType: declaredMediaType, width: 0, height: 0, hasAlpha: false }
+  }
   const detected = await detectImage(data, { maxPixels: limits.maxImagePixels, maxDimension: limits.maxImageDimension })
   if (detected.mediaType !== declaredMediaType) throw new AttachmentError('Declared image type does not match its bytes.', 'IMAGE_TYPE_MISMATCH')
   return detected
@@ -105,9 +126,25 @@ export async function prepareImageFile(
     throw new AttachmentError('Image exceeds the configured byte limit.', 'IMAGE_TOO_LARGE')
   }
   const detected = await inspectMetadata(input.data, input.mediaType, limits)
-  const normalized = await normalizeImage(input.data, detected, policy)
-  const sha256 = digest(normalized.data)
   const name = displayName(input.name)
+  if (input.mediaType.startsWith('video/')) {
+    // stored exactly as submitted: the provider samples frames from these bytes
+    const digestHex = digest(input.data)
+    return {
+      data: input.data,
+      ref: {
+        attachmentId: AttachmentId(`sha256:${digestHex}`),
+        mediaType: input.mediaType,
+        width: 0,
+        height: 0,
+        bytes: input.data.byteLength,
+        ...(name !== undefined ? { name } : {}),
+      },
+    }
+  }
+  // Video already returned above; only a decoded raster reaches normalization.
+  const normalized = await normalizeImage(input.data, detected as DetectedImage, policy)
+  const sha256 = digest(normalized.data)
   const downscaled = detected.width !== normalized.width || detected.height !== normalized.height
   return {
     data: normalized.data,
@@ -445,6 +482,12 @@ export async function readImageFile(
   }
   signal?.throwIfAborted()
   if (digest(data) !== sha256) throw new AttachmentError('Stored attachment failed integrity verification.', 'ATTACHMENT_CORRUPT')
+  if (ref.mediaType.startsWith('video/')) {
+    // Video was stored byte for byte; the digest proves integrity and the
+    // container has no raster header to probe. Size is the only header claim.
+    if (data.byteLength !== ref.bytes) throw new AttachmentError('Stored attachment metadata does not match its reference.', 'ATTACHMENT_CORRUPT')
+    return { ref, data }
+  }
   // The digest proves these are the exact bytes admission fully decoded, so
   // the read path only re-derives the header fields (no raster decode, no
   // per-request pixel amplification on history replay).

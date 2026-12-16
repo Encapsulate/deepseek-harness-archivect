@@ -12,6 +12,7 @@ import type {
   RequestImageAttachment,
   SaveImageAttachment,
   StoredImageAttachment,
+  ImageMediaType,
 } from '@deepseek-ai/dsh-attachment'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
@@ -84,7 +85,7 @@ class StaticAttachmentStore extends AttachmentStore {
       variantId: ImageVariantId(`sha256:${'b'.repeat(64)}`),
       attachment: ref,
       data: Uint8Array.of(1, 2, 3),
-      mediaType: ref.mediaType,
+      mediaType: ref.mediaType as ImageMediaType,
       bytes: 3,
       width: ref.width,
       height: ref.height,

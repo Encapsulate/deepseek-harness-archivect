@@ -37,8 +37,13 @@ import type {
  */
 const NO_COST: ModelCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
-/** One request modality a pi-ai model may accept. */
-export type PiAiModality = Model<Api>['input'][number]
+/**
+ * One request modality a pi-ai model may accept. `video` extends pi-ai's
+ * `Model.input` vocabulary: the patched pi-ai carries video content parts and
+ * the adapter gates them on this declared modality, but the upstream input
+ * type still names only text and image.
+ */
+export type PiAiModality = Model<Api>['input'][number] | 'video'
 
 /**
  * Every pi-ai request modality. The `Record` key type is a drift gate: a pi-ai
@@ -48,6 +53,7 @@ export type PiAiModality = Model<Api>['input'][number]
 const MODALITY_GATE: Record<PiAiModality, true> = {
   text: true,
   image: true,
+  video: true,
 }
 
 /** Every request modality a profile may declare. */
@@ -62,7 +68,7 @@ export const MODALITIES = Object.keys(MODALITY_GATE) as readonly PiAiModality[]
  * @param configured - the list a `models` or `modelOverrides` entry supplied.
  * @returns the declared modalities, or `undefined` to ask the next level.
  */
-function declaredInput(configured: readonly PiAiModality[] | undefined): Model<Api>['input'] | undefined {
+function declaredInput(configured: readonly PiAiModality[] | undefined): PiAiModality[] | undefined {
   return configured === undefined || configured.length === 0 ? undefined : [...configured]
 }
 
@@ -650,7 +656,7 @@ export interface RouteCatalogRequest {
   /** Output capability for a model neither the entry nor the catalog sizes. */
   defaultMaxTokens: number
   /** Modalities for a model neither the entry nor the catalog declares. */
-  defaultInput: Model<Api>['input']
+  defaultInput: PiAiModality[]
 }
 
 /** An expected configuration failure that stored-catalog reads may retain for repair. */
@@ -934,7 +940,9 @@ export function resolveRouteModels(
       api,
       provider,
       baseUrl,
-      input: declaredInput(entry.input) ?? base?.input ?? [...request.defaultInput],
+      // The cast carries the harness-extended `video` modality into pi-ai's
+      // narrower input type; the adapter's video gate reads it back as text.
+      input: (declaredInput(entry.input) ?? base?.input ?? [...request.defaultInput]) as Model<Api>['input'],
       cost: base?.cost ?? NO_COST,
       contextWindow,
       maxTokens,

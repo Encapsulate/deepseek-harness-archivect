@@ -95,6 +95,10 @@ function sourcePipeline(attachment: StoredImageAttachment): Sharp {
   return sharp(attachment.data, { failOn: 'error', limitInputPixels: false }).toColourspace('srgb')
 }
 
+/**
+ * Raster-only: video is stored as a pass-through and never reaches the encoding ladder, so the
+ * media type here is narrowed to `ImageMediaType`. If that ever changes, this must branch, not cast.
+ */
 async function createRequestImage(
   attachment: StoredImageAttachment,
   target: ImageRequestTarget,
@@ -105,7 +109,8 @@ async function createRequestImage(
     && attachment.data.byteLength <= target.maxBytes) {
     return {
       data: attachment.data,
-      mediaType: attachment.ref.mediaType,
+      // Raster-only service: video is stored pass-through and never reaches the encoding ladder.
+      mediaType: attachment.ref.mediaType as ImageMediaType,
       width: attachment.ref.width,
       height: attachment.ref.height,
     }
@@ -183,6 +188,23 @@ export async function readRequestImageFile(
   signal?: AbortSignal,
 ): Promise<RequestImageAttachment> {
   signal?.throwIfAborted()
+  if (attachment.ref.mediaType.startsWith('video/')) {
+    // Stored byte for byte at admission: these bytes already are the request
+    // payload. No raster probe, pixel projection, encoding ladder, or cache —
+    // the provider samples frames from the container itself.
+    return {
+      variantId: requestImageVariantId(attachment.ref, target),
+      attachment: attachment.ref,
+      data: attachment.data,
+      mediaType: attachment.ref.mediaType,
+      bytes: attachment.data.byteLength,
+      width: attachment.ref.width,
+      height: attachment.ref.height,
+      depth: 'uchar',
+      space: 'srgb',
+      hasAlpha: false,
+    }
+  }
   validateTarget(target)
   const source = await probeImage(attachment.data)
   const variantId = requestImageVariantId(attachment.ref, target)

@@ -1,5 +1,6 @@
 /** Local durable attachment backend rooted below `DSH_HOME`. @module @deepseek-ai/dsh-attachment-local */
 
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -23,6 +24,9 @@ import {
   readFileStreamVerbatim, saveFileStreamVerbatim, saveFileVerbatim, storedFilePath,
 } from './file-store.ts'
 import { readRequestImageFile, requestImageVariantId } from './request-image.ts'
+import { createFileHandler, createMediaHandler, sniffMediaType } from './media-route.ts'
+import { MEDIA_FILE_ROUTE_PREFIX, MEDIA_ROUTE_PREFIX } from '@deepseek-ai/dsh-attachment'
+import type { MediaObjectSource } from './media-route.ts'
 
 export { canPassThroughNormalization, normalizeImage } from './normalization.ts'
 export type { NormalizedImage, NormalizationPolicy } from './normalization.ts'
@@ -144,6 +148,25 @@ class SharedRequest<T> {
 }
 
 /** Persistent content-addressed local attachment store. */
+/**
+ * The slice of the webserver this store needs. Declared here rather than imported: referencing the
+ * webserver package pulls its sources into this project's program and breaks `rootDir`, and a
+ * content-addressed media route needs nothing beyond registration.
+ */
+interface MediaRouteHost {
+  webServer: {
+    /** Bind host, so a served URL names an address the engine can reach. */
+    readonly host: string
+    /** Listening port, resolved after bind. */
+    readonly port: number
+    register(route: {
+      kind: 'exact' | 'prefix'
+      path: string
+      handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+    }): () => void
+  }
+}
+
 export class LocalAttachmentStore extends AttachmentStore {
   static Config: z<Config> = z.object({
     dshHome: z.string(),
@@ -166,6 +189,8 @@ export class LocalAttachmentStore extends AttachmentStore {
   readonly normalizationPolicy: Readonly<NormalizationPolicy>
   /** Resolved instance-level compression limit. */
   readonly imageCompressionConcurrency: number
+  /** Address this store serves from, captured when its routes are registered. */
+  private servedFrom: { host: string; port: number } | undefined
   private readonly cacheRoot: string
   private readonly compression: CompressionLimiter
   private readonly requestInflight = new Map<string, SharedRequest<RequestImageAttachment>>()
@@ -181,7 +206,8 @@ export class LocalAttachmentStore extends AttachmentStore {
       maxMessageImageBytes: config.maxMessageImageBytes ?? DEFAULT_MAX_MESSAGE_IMAGE_BYTES,
       maxImagePixels: config.maxImagePixels ?? DEFAULT_MAX_IMAGE_PIXELS,
       maxImageDimension: config.maxImageDimension ?? DEFAULT_MAX_IMAGE_DIMENSION,
-      mediaTypes: Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const),
+      mediaTypes: Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif',
+        'video/mp4', 'video/webm', 'video/quicktime'] as const),
     })
     this.normalizationPolicy = Object.freeze({
       maxPixels: config.normalizedImageMaxPixels ?? DEFAULT_NORMALIZED_IMAGE_MAX_PIXELS,
@@ -198,6 +224,94 @@ export class LocalAttachmentStore extends AttachmentStore {
     }
     this.imageCompressionConcurrency = compressionConcurrency
     this.compression = new CompressionLimiter(compressionConcurrency)
+    // Serve stored objects over HTTP so large media can be streamed by the engine instead of
+    // inlined as base64. A composition without a webserver (headless, ACP) mounts no route.
+    ctx.inject(['webServer'], (webCtx) => {
+      webCtx.effect(
+        () => {
+          const server = (webCtx as unknown as MediaRouteHost).webServer
+          this.servedFrom = { host: server.host, port: server.port }
+          console.error('[attachment-local] serving from', JSON.stringify(this.servedFrom))
+          const disposers = [
+            server.register({
+              kind: 'prefix',
+              path: MEDIA_ROUTE_PREFIX,
+              handler: createMediaHandler(this.resolveMedia.bind(this)),
+            }),
+            // Uploaded video lives in the file store; the engine fetches it from here to sample.
+            server.register({
+              kind: 'prefix',
+              path: MEDIA_FILE_ROUTE_PREFIX,
+              handler: createFileHandler(this.resolveFileMedia.bind(this)),
+            }),
+          ]
+          return () => { for (const dispose of disposers) dispose() }
+        },
+        'attachment-local: media routes',
+      )
+    })
+  }
+
+  /**
+   * Resolve one content digest to its stored object for HTTP serving.
+   * @param digest - sha256 digest named by the request path.
+   * @returns the object path and declared type, or undefined when unknown.
+   */
+  /**
+   * Resolve one stored file to a servable object.
+   * @param digest - sha256 digest from the request path.
+   * @param name - leaf name from the request path.
+   * @returns the object path and sniffed type, or undefined when unknown.
+   */
+  private async resolveFileMedia(digest: string, name: string): Promise<MediaObjectSource | undefined> {
+    const ref = { attachmentId: `sha256:${digest}`, name, bytes: 0 } as FileAttachmentRef
+    let path: string
+    try {
+      path = storedFilePath(this.root, ref)
+    } catch {
+      return undefined
+    }
+    const mediaType = await sniffMediaType(path)
+    if (mediaType === undefined) return undefined
+    return { path, mediaType }
+  }
+
+  private async resolveMedia(digest: string): Promise<MediaObjectSource | undefined> {
+    // The digest alone locates the object on disk. Consulting the durable record here required a
+    // full reference the route never receives, so every real request answered "unknown attachment".
+    let path: string
+    try {
+      path = normalizedImagePath(this.root, { attachmentId: `sha256:${digest}` } as ImageAttachmentRef)
+    } catch {
+      return undefined
+    }
+    const mediaType = await sniffMediaType(path)
+    if (mediaType === undefined) return undefined
+    return { path, mediaType }
+  }
+
+  /**
+   * Absolute path of one stored file under this store's root.
+   * @param ref - durable file reference.
+   * @returns the on-disk path the file occupies.
+   */
+  /**
+   * Absolute URL of one stored file on this store's own route.
+   * @param ref - durable file reference.
+   * @returns the URL, or undefined when no route is mounted.
+   */
+  override fileUrl(ref: FileAttachmentRef): string | undefined {
+    if (this.servedFrom === undefined) {
+      console.error('[attachment-local] fileUrl called before a route was mounted')
+      return undefined
+    }
+    const host = this.servedFrom.host === '0.0.0.0' ? '127.0.0.1' : this.servedFrom.host
+    const digest = String(ref.attachmentId).replace(/^sha256:/, '')
+    return `http://${host}:${String(this.servedFrom.port)}${MEDIA_FILE_ROUTE_PREFIX}/sha256:${digest}/${encodeURIComponent(ref.name)}`
+  }
+
+  override localFilePath(ref: FileAttachmentRef): string {
+    return storedFilePath(this.root, ref)
   }
 
   async validateImage(input: SaveImageAttachment): Promise<void> {

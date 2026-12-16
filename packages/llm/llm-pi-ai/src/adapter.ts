@@ -40,6 +40,7 @@ import type {
 import {
   attributionHeaders,
   contentHasImage,
+  contentHasVideo,
   CONTEXT_WINDOW_EXCEEDED_CODE,
   LlmAdapter,
   LlmError,
@@ -56,7 +57,7 @@ import type {
   ResolvedRetryPolicy,
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentStore, FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { toPiContext } from './context.ts'
@@ -97,6 +98,19 @@ export interface PiAiAdapterOptions {
   resolveAttachments?: () => AttachmentStore | undefined
   /** Bridge one attachment reference into the current model-tool execution world. */
   resolveImageAccess?: (attachments: AttachmentStore, ref: ImageAttachmentRef) => ImageAttachmentAccess | undefined
+  /**
+   * Absolute URL at which the durable store serves one attachment over HTTP, or undefined when no
+   * webserver is mounted. Large media must stream from here: inlining base64 costs ~1.33x the file
+   * in JSON text held entirely in the Node heap, so a multi-gigabyte recording cannot survive it.
+   */
+  resolveMediaUrl?: (ref: ImageAttachmentRef) => string | undefined
+  /**
+   * Absolute host path of one attached file, when the durable store is locally backed. A file the
+   * model cannot name is a file it cannot open, so this is what makes an attachment actionable.
+   */
+  resolveFilePath?: (ref: FileAttachmentRef) => string | undefined
+  /** Absolute URL where the durable store serves one file, so the engine can fetch video itself. */
+  resolveFileUrl?: (ref: FileAttachmentRef) => string | undefined
   /**
    * Observe one assistant history message degrading to provider-neutral
    * conversion because its stored replay state is unusable by this build.
@@ -365,12 +379,18 @@ export class PiAiAdapter extends LlmAdapter {
 
     try {
       const containsImage = options.messages.some(message => contentHasImage(message.content))
+      // Video must resolve through the same durable service; without it the block is dropped
+      // silently and the model answers from the filename alone, inventing duration and codec.
+      const containsVideo = options.messages.some(message => contentHasVideo(message.content))
       if (containsImage && !model.input.includes('image')) {
         throw new LlmError(`pi-ai model "${model.id}" does not support image input`, 'UNSUPPORTED_CONTENT')
       }
-      const attachments = containsImage ? this.config.resolveAttachments?.() : undefined
-      if (containsImage && attachments === undefined) {
-        throw new LlmError('pi-ai image input requires the durable attachment service', 'UNSUPPORTED_CONTENT')
+      if (containsVideo && !(model.input as readonly string[]).includes('video')) {
+        throw new LlmError(`pi-ai model "${model.id}" does not support video input`, 'UNSUPPORTED_CONTENT')
+      }
+      const attachments = containsImage || containsVideo ? this.config.resolveAttachments?.() : undefined
+      if ((containsImage || containsVideo) && attachments === undefined) {
+        throw new LlmError('pi-ai image and video input require the durable attachment service', 'UNSUPPORTED_CONTENT')
       }
       const onReplayDegrade = (reason: string): void => {
         this.config.onReplayDegrade?.({ provider: options.provider, model: options.model, reason })
@@ -380,6 +400,9 @@ export class PiAiAdapter extends LlmAdapter {
         : await toPiContext({ ...options, signal: watchdog.signal }, {
           attachments,
           resolveImageAccess: ref => this.config.resolveImageAccess?.(attachments, ref),
+          resolveMediaUrl: ref => this.config.resolveMediaUrl?.(ref),
+          resolveFilePath: ref => this.config.resolveFilePath?.(ref),
+          resolveFileUrl: ref => this.config.resolveFileUrl?.(ref),
           maxRequestImageBytes: profile.maxRequestImageBytes,
           requestImagePolicy: {
             maxPixels: profile.requestImagePixelBudget,

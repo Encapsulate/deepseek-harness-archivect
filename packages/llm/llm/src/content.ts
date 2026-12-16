@@ -4,7 +4,7 @@ import type { ContentBlock, ImageBlock, LlmImageRequestBudget, ToolSchema, ToolU
 import type { RequestMessage } from './types.ts'
 import type { Message } from './message.ts'
 import type {
-  AttachmentStore, FileAttachmentRef, ImageAttachmentRef, ImageMediaType, RequestImageAttachment,
+  AttachmentStore, FileAttachmentRef, ImageAttachmentRef, MediaType, RequestImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
@@ -52,12 +52,15 @@ function imageIdentity(ref: ImageAttachmentRef): string {
     : `${quoted(ref.name)} (${ref.attachmentId})`
 }
 
-function extension(mediaType: ImageMediaType): string {
+function extension(mediaType: MediaType): string {
   switch (mediaType) {
     case 'image/png': return '.png'
     case 'image/jpeg': return '.jpg'
     case 'image/webp': return '.webp'
     case 'image/gif': return '.gif'
+    case 'video/mp4': return '.mp4'
+    case 'video/webm': return '.webm'
+    case 'video/quicktime': return '.mov'
     default: return assertNever(mediaType, 'image extension')
   }
 }
@@ -125,6 +128,17 @@ export function offloadedImageText(
  */
 export function contentHasImage(content: readonly ContentBlock[]): boolean {
   return content.some(block => block.type === 'image')
+}
+
+/**
+ * True when typed model content carries a video attachment. Video rides the durable
+ * attachment service like an image, so callers that resolve attachments must include it;
+ * omitting it silently drops the block and lets the model invent its contents.
+ * @param content - typed model content blocks.
+ * @returns whether any block is a video.
+ */
+export function contentHasVideo(content: readonly ContentBlock[]): boolean {
+  return content.some(block => block.type === 'video')
 }
 
 /**

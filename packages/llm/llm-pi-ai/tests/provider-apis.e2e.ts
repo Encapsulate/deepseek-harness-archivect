@@ -5,6 +5,7 @@ import { AttachmentId, AttachmentStore, ImageVariantId } from '@deepseek-ai/dsh-
 import type {
   ImageAttachmentLimits,
   ImageAttachmentRef,
+  ImageMediaType,
   ImageRequestTarget,
   RequestImageAttachment,
   SaveImageAttachment,
@@ -99,7 +100,7 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
           variantId: ImageVariantId(`sha256:${'f'.repeat(64)}`),
           attachment: fixture.ref,
           data: fixture.data,
-          mediaType: fixture.ref.mediaType,
+          mediaType: fixture.ref.mediaType as ImageMediaType,
           bytes: fixture.data.byteLength,
           width: fixture.ref.width,
           height: fixture.ref.height,

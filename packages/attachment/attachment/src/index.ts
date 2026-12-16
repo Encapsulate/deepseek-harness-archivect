@@ -18,6 +18,7 @@ import type {
   StoredImageAttachment,
 } from './types.ts'
 
+export { INLINE_MEDIA_LIMIT_BYTES, MEDIA_FILE_ROUTE_PREFIX, MEDIA_ROUTE_PREFIX } from './types.ts'
 export { AttachmentId, ImageVariantId } from './brand.ts'
 export { AttachmentError, isAttachmentError, isImageAdmissionError } from './error.ts'
 export type { AttachmentErrorCode, ImageAdmissionErrorCode } from './error.ts'
@@ -35,6 +36,8 @@ export type {
   ImageAttachmentRef,
   ImageRequestTarget,
   ImageMediaType,
+  MediaType,
+  VideoMediaType,
   PromptContentPart,
   RequestImageAttachment,
   SaveFileAttachment,
@@ -124,7 +127,13 @@ export abstract class AttachmentStore extends Service {
     return content.map((part) => {
       if (part.type === 'text') return { type: 'text', text: part.text }
       if (part.type === 'file') return { type: 'file', attachment: part.attachment }
-      return { type: 'image', attachment: refs[next++] as ImageAttachmentRef }
+      const ref = refs[next++] as ImageAttachmentRef
+      // Video rides the same durable store but must reach request assembly as a
+      // video block: the provider samples frames itself, and the raster request
+      // pipeline (probe, pixel budget, encoding ladder) does not apply.
+      return ref.mediaType.startsWith('video/')
+        ? { type: 'video', attachment: ref }
+        : { type: 'image', attachment: ref }
     })
   }
 
@@ -185,6 +194,30 @@ export abstract class AttachmentStore extends Service {
    * @param input - exact bytes and optional display name.
    * @returns the durable content-addressed file reference.
    */
+  /**
+   * Absolute host path of one stored file, when this store is backed by a local filesystem.
+   *
+   * Model-facing tools run on this host and need a real path to read an attached file; a store
+   * without local backing answers undefined and callers fall back to name and size alone.
+   * @param _ref - durable file reference.
+   * @returns the absolute path, or undefined when no local path exists.
+   */
+  localFilePath(_ref: FileAttachmentRef): string | undefined {
+    return undefined
+  }
+
+  /**
+   * Absolute URL at which this store serves one file over HTTP, when it serves at all.
+   *
+   * The store owns the route, so it owns the URL: a consumer that instead reconstructs the address
+   * from the webserver service depends on that service being visible from its own scope.
+   * @param _ref - durable file reference.
+   * @returns the URL, or undefined when no route is mounted.
+   */
+  fileUrl(_ref: FileAttachmentRef): string | undefined {
+    return undefined
+  }
+
   saveFile(input: SaveFileAttachment): Promise<FileAttachmentRef> {
     void input
     return Promise.reject(new AttachmentError(

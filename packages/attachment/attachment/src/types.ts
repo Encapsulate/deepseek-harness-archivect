@@ -7,12 +7,22 @@ export type { AttachmentId } from './brand.ts'
 /** Raster image formats accepted by the version-one attachment path. */
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
 
+/**
+ * Video containers accepted as pass-through attachments. They are stored byte for byte — no raster
+ * normalization — and reach the provider as a `video_url` part, which is what Qwen, vLLM and SGLang
+ * take. `width`/`height` on their reference are 0: the server samples frames, not this process.
+ */
+export type VideoMediaType = 'video/mp4' | 'video/webm' | 'video/quicktime'
+
+/** Any media an attachment may carry. */
+export type MediaType = ImageMediaType | VideoMediaType
+
 /** Durable, serializable reference to one immutable normalized image. */
 export interface ImageAttachmentRef {
   /** Opaque storage identifier; never a filesystem path or bearer URL. */
   attachmentId: AttachmentId
   /** Media type verified from the stored bytes. */
-  mediaType: ImageMediaType
+  mediaType: MediaType
   /** Exact encoded byte length. */
   bytes: number
   /** Intrinsic encoded width in pixels. */
@@ -71,6 +81,19 @@ export interface SaveFileStreamAttachment {
 }
 
 /** Deployment-resolved limits used by upload admission and request buffering. */
+/**
+ * Media above this size is served over HTTP and streamed by the engine rather than inlined as
+ * base64. Inlining costs ~1.33x the file in JSON text held entirely in the Node heap, which no
+ * multi-gigabyte recording survives.
+ */
+export const INLINE_MEDIA_LIMIT_BYTES = 64 * 1024 * 1024
+
+/** Route prefix under which the durable store serves stored objects over HTTP. */
+export const MEDIA_ROUTE_PREFIX = '/attachments/objects'
+
+/** Route prefix under which the durable store serves verbatim file attachments, including video. */
+export const MEDIA_FILE_ROUTE_PREFIX = '/attachments/files'
+
 export interface ImageAttachmentLimits {
   maxImageBytes: number
   maxImagesPerMessage: number
@@ -78,13 +101,17 @@ export interface ImageAttachmentLimits {
   maxImagePixels: number
   /** Maximum intrinsic width and maximum intrinsic height in pixels for one image. */
   maxImageDimension: number
-  mediaTypes: readonly ImageMediaType[]
+  /**
+   * Accepted media types. Video rides the same durable store as images, so the
+   * list covers containers too; callers that decode a raster narrow to `ImageMediaType`.
+   */
+  mediaTypes: readonly MediaType[]
 }
 
 /** Base64-encoded image upload accompanying one wire request. */
 export interface EncodedImageAttachment {
   /** Declared media type, verified against the decoded bytes during admission. */
-  mediaType: ImageMediaType
+  mediaType: MediaType
   /** Canonical base64 encoding of the image bytes. */
   data: string
   /** Optional display name; it is never interpreted as a path. */
@@ -101,7 +128,7 @@ export type PromptContentPart =
   | { readonly type: 'text'; readonly text: string }
   | {
     readonly type: 'image'
-    readonly mediaType: ImageMediaType
+    readonly mediaType: MediaType
     readonly data: string
     readonly name?: string
   }
@@ -115,13 +142,14 @@ export type AttachmentAdmissionPart =
 export type AdmittedPromptContentPart =
   | { readonly type: 'text'; readonly text: string }
   | { readonly type: 'image'; readonly attachment: ImageAttachmentRef }
+  | { readonly type: 'video'; readonly attachment: ImageAttachmentRef }
   | { readonly type: 'file'; readonly attachment: FileAttachmentRef }
 
 /** Request to validate and durably commit one image. */
 export interface SaveImageAttachment {
   data: Uint8Array
   /** Caller-declared media type, checked against fully decoded bytes. */
-  mediaType: ImageMediaType
+  mediaType: MediaType
   /** Optional browser/provider display name; it is never interpreted as a path. */
   name?: string
 }
@@ -150,7 +178,8 @@ export interface RequestImageAttachment {
   attachment: ImageAttachmentRef
   /** Encoded request bytes. */
   data: Uint8Array
-  mediaType: ImageMediaType
+  /** Videos pass through byte for byte; rasters carry their encoded image type. */
+  mediaType: MediaType
   bytes: number
   width: number
   height: number

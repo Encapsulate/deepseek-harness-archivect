@@ -1,3 +1,4 @@
+import { MEDIA_ROUTE_PREFIX } from '@deepseek-ai/dsh-attachment'
 /**
  * Generic pi-ai-backed LLM adapter plugin. One plugin instance owns a dict of
  * provider routes; a route naming an installed pi-ai provider inherits that
@@ -214,6 +215,18 @@ export function apply(ctx: Context, config: Config): void {
     resolveApiKey,
     auth,
     resolveAttachments: () => ctx.get('attachments'),
+    // Model-facing tools run on this host; a dropped file needs a real path to be readable.
+    resolveFilePath: ref => ctx.get('attachments')?.localFilePath(ref),
+    // Uploaded video is fetched by the engine from the harness's own file route.
+    resolveFileUrl: ref => ctx.get('attachments')?.fileUrl(ref),
+    // Large media streams from the harness's own HTTP surface instead of base64; a composition
+    // without a webserver yields undefined and keeps small clips inline.
+    resolveMediaUrl: (ref) => {
+      const server = ctx.get('webServer')
+      if (server === undefined) return undefined
+      const host = server.host === '0.0.0.0' ? '127.0.0.1' : server.host
+      return `http://${host}:${server.port}${MEDIA_ROUTE_PREFIX}/sha256:${String(ref.attachmentId).replace(/^sha256:/, '')}`
+    },
     resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
       attachments,
       hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath),

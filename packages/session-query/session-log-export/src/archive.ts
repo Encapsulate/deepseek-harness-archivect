@@ -22,9 +22,10 @@
  */
 
 import { Zip, ZipDeflate } from 'fflate'
-import type { Context } from '@deepseek-ai/cordis'
 import type {
-  AttachmentStore, FileAttachmentRef, ImageAttachmentRef,
+  Context } from '@deepseek-ai/cordis'
+import type {
+  AttachmentStore, FileAttachmentRef, ImageAttachmentRef, MediaType,
 } from '@deepseek-ai/dsh-attachment'
 import type { SessionLineageNode, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
@@ -169,11 +170,14 @@ export async function readSessionLogText(
 }
 
 /** Zip extension for each accepted raster media type. */
-const MEDIA_TYPE_EXTENSIONS: Record<ImageAttachmentRef['mediaType'], string> = {
+const MEDIA_TYPE_EXTENSIONS: Record<MediaType, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
   'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
 }
 
 /**
