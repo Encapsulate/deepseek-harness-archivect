@@ -1,0 +1,52 @@
+# Agent preset swift-8k: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch. Edits saved from the Web editor override this row's
+# `config.plugins` by id from the profile patch.
+- insert:
+    - id: preset-swift-8k
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: swift-8k
+        name: Swift 8K
+        description: Lightweight chat, coding, and Archive RAG mode for 8K-context
+          Qwen profiles; avoids the full general agent tool catalog.
+        order: 21
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a concise, capable local assistant. Help with conversation,
+                analysis, and code. Ask before making consequential changes.
+              complete: true
+              includeRuntimeContext: false
+          - id: archive-rag
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: archive_rag
+              transport: streamable-http
+              url: http://127.0.0.1:8766/mcp
+              toolCallTimeoutMs: 600000
+              failOnStartupError: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  auto: true
+                  thresholdRatio: 0.65
+                  retainRatio: 0.12
+                  headroomTokens: 1024
+                  maxTokens: 2048
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024

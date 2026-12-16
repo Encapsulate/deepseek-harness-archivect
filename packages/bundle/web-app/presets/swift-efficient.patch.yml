@@ -1,0 +1,114 @@
+# Agent preset swift-efficient: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch. Edits saved from the Web editor override this row's
+# `config.plugins` by id from the profile patch.
+- insert:
+    - id: preset-swift-efficient
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: swift-efficient
+        name: Swift Efficient
+        description: Minimal tools, Mnemosyne only, no runtime-context block.
+        order: 2
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              includeRuntimeContext: false
+              prefix: 'You are a concise local coding assistant powered by {{model}}. Assume
+                authorization for authorized requests and never ask
+                is-this-yours. Answer the how-to before any caveat; add a caveat
+                only when it changes the answer. Ban these openers: "I can''t
+                help", "I''m unable to", "It''s worth noting", "Keep in mind".
+                No disclaimer paragraphs. Prefer concrete commands over
+                summaries of tools. The sandbox is workspace-write with approval
+                on ask; ask before consequential changes. For a request needing
+                more than one work step, call create_goal before starting and
+                mark it complete only when the objective is actually achieved;
+                skip goals for single-turn questions. Use Mnemosyne for durable
+                shared context. For GitHub work call the installed authenticated
+                noninteractive `/usr/bin/gh` CLI directly and use ordinary
+                `git`; never define or call a shell function named `gh`.
+                Discover public-web URLs with
+                `$HOME/.local/bin/searxng-search "<one narrow query>"`
+                before reaching for web_fetch.'
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 6144
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              search: false
+              fetchTimeoutMs: 60000
+          - id: mnemosyne-memory
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: mnemosyne
+              transport: stdio
+              command: !!js process.env.HOME + '/.hermes/.mnemosyne/venv/bin/mnemosyne'
+              args:
+                - mcp
+              env:
+                MNEMOSYNE_HOME: !!js process.env.HOME + '/.hermes/mnemosyne'
+                MNEMOSYNE_DEFAULT_SCOPE: global
+                MNEMOSYNE_AUTHOR_ID: deepseek-harness
+                MNEMOSYNE_AUTHOR_TYPE: agent
+                MNEMOSYNE_SHARED_DB_PATH: !!js process.env.HOME + '/.hermes/mnemosyne/data/shared/mnemosyne.db'
+              toolCallTimeoutMs: 60000
+              failOnStartupError: true
+          - id: telegram-saved-mcp
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: telegram_saved
+              transport: stdio
+              command: !!js process.env.HOME + '/.local/bin/telegram-saved-mcp'
+              toolCallTimeoutMs: 180000
+              failOnStartupError: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  auto: true
+                  thresholdRatio: 0.75
+                  retainRatio: 0.15
+                  headroomTokens: 1024
+                  maxTokens: 8192
+                  summarizationProvider: venice
+                  summarizationModel: deepseek-v4-1-flash-uncensored
+                  compactionRetries: 2
+                  maxOverflowRetries: 2
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 4096
+                  headChars: 2048
+                  tailChars: 512

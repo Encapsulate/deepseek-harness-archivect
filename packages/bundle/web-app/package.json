@@ -35,6 +35,13 @@
     "presets/ptc.patch.yml",
     "presets/minimal.patch.yml",
     "presets/cordis.patch.yml",
+    "presets/ultralean.patch.yml",
+    "presets/barebones.patch.yml",
+    "presets/swift-efficient.patch.yml",
+    "presets/lean.patch.yml",
+    "presets/archive-rag.patch.yml",
+    "presets/swift-balanced.patch.yml",
+    "presets/swift-8k.patch.yml",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
@@ -45,7 +52,14 @@
         "./presets/standard.patch.yml",
         "./presets/ptc.patch.yml",
         "./presets/minimal.patch.yml",
-        "./presets/cordis.patch.yml"
+        "./presets/cordis.patch.yml",
+        "./presets/ultralean.patch.yml",
+        "./presets/barebones.patch.yml",
+        "./presets/swift-efficient.patch.yml",
+        "./presets/lean.patch.yml",
+        "./presets/archive-rag.patch.yml",
+        "./presets/swift-balanced.patch.yml",
+        "./presets/swift-8k.patch.yml"
       ]
     }
   },

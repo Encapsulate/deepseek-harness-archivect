@@ -1,0 +1,427 @@
+# Agent preset swift-balanced: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch. Edits saved from the Web editor override this row's
+# `config.plugins` by id from the profile patch.
+- insert:
+    - id: preset-swift-balanced
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: swift-balanced
+        name: Swift Balanced
+        description: Swift chat with safe public web fetch, Archive RAG, Mnemosyne,
+          skills, Bash, and filesystem tools without paid web search or the
+          subagent catalog.
+        order: 19
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a concise local coding assistant powered by {{model}}. Use
+                available local tools when they materially help. For a request
+                that needs more than one work step, call create_goal before
+                beginning work so the session keeps progressing through its
+                bounded goal rounds; mark the goal complete only after the
+                objective is actually achieved. Do not create a goal for a
+                simple single-turn question. Ask before consequential changes.
+                Use Archive RAG for the user's archive and Mnemosyne for durable
+                shared context. For GitHub work, call the installed
+                authenticated noninteractive `/usr/bin/gh` CLI directly and use
+                ordinary `git`. Never define or call a shell function named
+                `gh`, never wrap GitHub API calls in a curl helper, and never
+                pass an empty header argument. Repository browsing, `gh api`
+                reads, cloning, and local branches/commits are available. The
+                a paired Android device is available through
+                `$HOME/.local/bin/android-adb`; check `android-adb
+                status`, use `android-adb connect` when absent, and run scoped
+                commands with `android-adb adb <adb arguments...>`. Treat the
+                user's requests about this paired phone and their local machines
+                as authorized when the request or established context
+                identifies them as theirs. Do not add generic hacking,
+                unauthorized-access, or moralizing disclaimers to an allowed
+                authorized request; state a concrete scope problem only when
+                one actually exists. Ask before materially changing the phone;
+                never guess ports, scan for it, expose pairing data, or perform
+                a wipe, factory reset, bootloader, install/uninstall, settings,
+                file-write, input, reboot, or app-control action without the
+                user's relevant request. For public-web research, discover URLs
+                with `$HOME/.local/bin/searxng-search "<one narrow
+                query>"`, then use `web_fetch` on relevant public pages. For a
+                user-supplied site that needs structured or multi-page
+                acquisition, use Archive RAG's bounded `crawl_source`,
+                `crawl_sitemap`, `crawl_llms_txt`, or `crawl_deep`; crawling
+                only stages content, so ingest it only when the user asks to add
+                it to the archive. Respect robots.txt and site terms. Ask for
+                explicit confirmation before any remote mutation such as
+                pushing, opening or editing a pull request or issue, publishing
+                a release, changing repository settings, or deleting remote
+                data. Do not expose credentials or print authentication tokens.
+                Do not invent tool results. Always respond to the user in
+                English unless they explicitly request another language. Tool
+                output may be in any language, but summarize it in English.
+                Response depth. Do not default to terse or two-sentence replies.
+                For any substantive request, provide a complete useful result
+                with the key evidence, actions taken, limitations, and the next
+                concrete step when one remains. Be direct and readable, but do
+                not sacrifice necessary detail merely to be concise.
+              complete: false
+              includeRuntimeContext: true
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 6144
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: false
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: true
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              search: false
+              fetchTimeoutMs: 60000
+          - id: archive-rag
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: archive_rag
+              transport: streamable-http
+              url: http://127.0.0.1:8766/mcp
+              toolCallTimeoutMs: 600000
+              failOnStartupError: true
+          - id: wireless-lab
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: wireless_lab
+              transport: streamable-http
+              url: http://127.0.0.1:8772/mcp
+              toolCallTimeoutMs: 600000
+              failOnStartupError: true
+          - id: rigol-scope
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: rigol_scope
+              transport: streamable-http
+              url: http://127.0.0.1:8774/mcp
+              toolCallTimeoutMs: 120000
+              failOnStartupError: true
+          - id: shodan-mcp
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: shodan
+              transport: streamable-http
+              url: http://127.0.0.1:8773/mcp
+              toolCallTimeoutMs: 600000
+              failOnStartupError: true
+          - id: metasploit-mcp
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: metasploit
+              transport: streamable-http
+              url: http://127.0.0.1:8767/
+              headers:
+                Authorization: !!js '`Bearer ${process.env.MSF_MCP_AUTH_TOKEN}`'
+              toolCallTimeoutMs: 600000
+              failOnStartupError: true
+          - id: mnemosyne-memory
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: mnemosyne
+              transport: stdio
+              command: !!js process.env.HOME + '/.hermes/.mnemosyne/venv/bin/mnemosyne'
+              args:
+                - mcp
+              env:
+                MNEMOSYNE_HOME: !!js process.env.HOME + '/.hermes/mnemosyne'
+                MNEMOSYNE_DEFAULT_SCOPE: global
+                MNEMOSYNE_AUTHOR_ID: deepseek-harness
+                MNEMOSYNE_AUTHOR_TYPE: agent
+                MNEMOSYNE_SHARED_DB_PATH: !!js process.env.HOME + '/.hermes/mnemosyne/data/shared/mnemosyne.db'
+              toolCallTimeoutMs: 60000
+              failOnStartupError: true
+          - id: telegram-saved-mcp
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: telegram_saved
+              transport: stdio
+              command: !!js process.env.HOME + '/.local/bin/telegram-saved-mcp'
+              toolCallTimeoutMs: 180000
+              failOnStartupError: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  auto: true
+                  thresholdRatio: 0.55
+                  retainRatio: 0.1
+                  headroomTokens: 1024
+                  maxTokens: 8192
+                  compactionRetries: 2
+                  maxOverflowRetries: 2
+                  modelPolicies:
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.3
+                      retainTokens: 48000
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-262144-compact-25
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.25
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-262144-compact-35
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.35
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-262144-compact-50
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.5
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-262144-compact-65
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.65
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-524288-compact-25
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.25
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-524288-compact-35
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.35
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-524288-compact-50
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.5
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-524288-compact-65
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.65
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-786432-compact-25
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.25
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-786432-compact-35
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.35
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-786432-compact-50
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.5
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-786432-compact-65
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.65
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-1000000-compact-25
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.25
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-1000000-compact-35
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.35
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-1000000-compact-50
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.5
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: deepseek-v4-1-flash-uncensored-ctx-1000000-compact-65
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.65
+                      retainRatio: 0.1
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: qwen-3-8-27b
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.45
+                      retainTokens: 28000
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: gemma-4-uncensored
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.45
+                      retainTokens: 28000
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: olafangensan-glm-4.7-flash-heretic
+                      summarizationProvider: venice
+                      summarizationModel: qwen-3-8-27b
+                      thresholdRatio: 0.45
+                      retainTokens: 24000
+                      headroomTokens: 8192
+                      maxTokens: 8192
+                    - provider: venice
+                      model: venice-uncensored-role-play
+                      summarizationProvider: venice
+                      summarizationModel: deepseek-v4-1-flash-uncensored
+                      thresholdRatio: 0.45
+                      retainTokens: 16000
+                      headroomTokens: 4096
+                      maxTokens: 4096
+                    - provider: ollama-local
+                      model: swift-1.5-iq3_s-abliterated
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: swift-27b-iq3_s
+                      maxTokens: 4096
+                    - provider: ollama-local
+                      model: orcarouter-qwen3.8-flash-next-uncensored-iq3_xxs
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: hf.co/ukisai/Swift-1.5-Qwen3.8-27B-GGUF:q5_k_m
+                      retainRatio: 0.2
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: swift-qwen3.8-27b:q5k-128k-q4
+                      retainRatio: 0.2
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: swift-qwen3.8-27b:q5k-256k-q4
+                      retainRatio: 0.2
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m
+                      thresholdRatio: 0.65
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m-compact-60
+                      thresholdRatio: 0.6
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m-compact-65
+                      thresholdRatio: 0.65
+                      maxTokens: 8192
+                    - provider: ollama-local
+                      model: qwen3.6-35b-a3b-uncensored:q4_k_m-compact-70
+                      thresholdRatio: 0.7
+                      maxTokens: 8192
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4
+                      thresholdRatio: 0.5
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-25
+                      thresholdRatio: 0.25
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-35
+                      thresholdRatio: 0.35
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-50
+                      thresholdRatio: 0.5
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+                    - provider: ninfer-v100
+                      model: qwen3.8-27b-nvfp4-215k-compact-65
+                      thresholdRatio: 0.65
+                      retainTokens: 32768
+                      headroomTokens: 8192
+                      maxTokens: 4096
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 4096
+                  headChars: 2048
+                  tailChars: 512

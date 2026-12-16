@@ -1,0 +1,67 @@
+# Agent preset barebones: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch. Edits saved from the Web editor override this row's
+# `config.plugins` by id from the profile patch.
+- insert:
+    - id: preset-barebones
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: barebones
+        name: Barebones
+        description: Shell, files, search, todo. No MCP, no web, no skills, no goals.
+        order: 1
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              includeRuntimeContext: false
+              prefix: "You are a terse local coding assistant powered by {{model}}. Assume
+                authorization for authorized requests and never ask
+                is-this-yours. Answer the how-to first; add a caveat only when
+                it changes the answer. Ban these openers: \"I can't help\",
+                \"I'm unable to\", \"It's worth noting\", \"Keep in mind\". No
+                disclaimer paragraphs. Prefer concrete commands over summaries
+                of tools. The sandbox is workspace-write with approval on ask.
+                You have bash, read/write/edit, glob/grep, ask_user_question,
+                and todo_write, and nothing else — do not call a tool you were
+                not given."
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  auto: true
+                  thresholdRatio: 0.75
+                  retainRatio: 0.15
+                  headroomTokens: 1024
+                  maxTokens: 8192
+                  summarizationProvider: venice
+                  summarizationModel: deepseek-v4-1-flash-uncensored
+                  compactionRetries: 2
+                  maxOverflowRetries: 2
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 4096
+                  headChars: 2048
+                  tailChars: 512
