@@ -45,7 +45,7 @@ def _represent_str(dumper, value):
 PatchDumper.add_representer(str, _represent_str)
 
 
-PATCH_PATH = Path(os.environ.get("DSH_CORDIS_PATCH", "/home/user/.dsh-v020rc2/profiles/web/cordis.patch.yml"))
+PATCH_PATH = Path(os.environ.get("DSH_CORDIS_PATCH", str(Path.home() / ".dsh-v020rc2/profiles/web/cordis.patch.yml")))
 COMPACTION_STEPS = (25, 35, 50, 65)
 LOCAL_COMPACTION_PROVIDERS = {
     "ollama-local",
@@ -177,7 +177,7 @@ def find_providers(data):
 
 
 def current_llama():
-    detector = "/home/user/.local/bin/local-vram-model-detect"
+    detector = os.environ.get("LOCAL_VRAM_MODEL_DETECT", str(Path.home() / ".local/bin/local-vram-model-detect"))
     try:
         detected = subprocess.run([detector], text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, timeout=3, check=False)

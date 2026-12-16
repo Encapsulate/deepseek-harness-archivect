@@ -235,15 +235,15 @@
             config:
               serverName: mnemosyne
               transport: stdio
-              command: /home/user/.hermes/.mnemosyne/venv/bin/mnemosyne
+              command: !!js process.env.HOME + '/.hermes/.mnemosyne/venv/bin/mnemosyne'
               args:
                 - mcp
               env:
-                MNEMOSYNE_HOME: /home/user/.hermes/mnemosyne
+                MNEMOSYNE_HOME: !!js process.env.HOME + '/.hermes/mnemosyne'
                 MNEMOSYNE_DEFAULT_SCOPE: global
                 MNEMOSYNE_AUTHOR_ID: deepseek-harness
                 MNEMOSYNE_AUTHOR_TYPE: agent
-                MNEMOSYNE_SHARED_DB_PATH: /home/user/.hermes/mnemosyne/data/shared/mnemosyne.db
+                MNEMOSYNE_SHARED_DB_PATH: !!js process.env.HOME + '/.hermes/mnemosyne/data/shared/mnemosyne.db'
               toolCallTimeoutMs: 60000
               failOnStartupError: true
           - id: present

@@ -1,5 +1,7 @@
 /** Welcome acknowledgement stored in the plugin configuration, plus the fixed-volume usage route. */
 import { statfs } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 
@@ -25,7 +27,7 @@ export const inject = ['webServer']
 const VOLUMES = [
   { id: 'nvme-os', label: 'NVMe1 · OS', mount: '/' },
   { id: 'nvme-models', label: 'NVMe2 · models', mount: '/mnt/ai-models' },
-  { id: 'bulk', label: '8 TB · bulk', mount: '/home/user/8TDB' },
+  { id: 'bulk', label: '8 TB · bulk', mount: join(homedir(), '8TDB') },
 ]
 
 /** Read used/total bytes for one mount; an absent mount reports zeros. */
